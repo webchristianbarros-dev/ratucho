@@ -557,10 +557,10 @@ def studio(bright=1.0):
 
 
 PREVIEW_VIEWS = {"front": (0.0, -1, 0.12), "side": (1, 0, 0.1), "q34": (0.7, -1, 0.25), "back": (-0.5, 1, 0.3),
-                 "face": (0.25, -1, 0.1)}
+                 "face": (0.25, -1, 0.1), "facefront": (0.0, -1, 0.05)}
 
 
-def render_views(out_dir, views=("front", "q34", "back"), res=(640, 720)):
+def render_views(out_dir, views=("front", "q34", "back"), res=(640, 720), full=((0, -0.03, 0.36), 2.0), face_t=((0, -0.08, 0.46), 1.0)):
     """Renderiza vistas de avaliação (EEVEE) para PNG em out_dir. 'face' é um close do rosto."""
     sc = bpy.context.scene
     cam = bpy.data.objects.get("PrevCam") or bpy.data.objects.new("PrevCam", bpy.data.cameras.new("PrevCam"))
@@ -573,7 +573,7 @@ def render_views(out_dir, views=("front", "q34", "back"), res=(640, 720)):
     files = []
     for name in views:
         v = Vector(PREVIEW_VIEWS[name]).normalized()
-        tgt, dist, lens = (Vector((0, -0.08, 0.46)), 1.0, 70) if name == "face" else (Vector((0, -0.03, 0.36)), 2.0, 70)
+        tgt, dist, lens = (Vector(face_t[0]), face_t[1], 70) if name.startswith("face") else (Vector(full[0]), full[1], 70)
         cam.data.lens = lens; cam.location = tgt + v * dist
         cam.rotation_euler = (-v).to_track_quat('-Z', 'Y').to_euler()
         sc.render.filepath = os.path.join(out_dir, "rat_%s.png" % name); bpy.ops.render.render(write_still=True)
