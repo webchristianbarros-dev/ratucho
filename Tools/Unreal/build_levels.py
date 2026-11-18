@@ -147,8 +147,11 @@ def climb(label, center, extent, yaw):
     marker = vol.get_editor_property("marker")
     marker.set_relative_location(unreal.Vector(-extent[0] + 1.0, 0, 0), False, False)
     marker.set_relative_rotation(unreal.Rotator(0, -90, 0), False, False)
-    marker.set_relative_scale3d(unreal.Vector(extent[2] * 2.0 / 100.0, extent[1] * 2.0 / 100.0 * 0.35, 1.0))
+    marker.set_relative_scale3d(unreal.Vector(extent[2] * 2.0 / 100.0, min(extent[1] * 2.0 / 100.0 * 0.35, 0.22), 1.0))
     marker.set_material(0, MATS["MI_GB_Green"])
+    # Visual final: sem faixa (a superfície é sinalizada pela arte + dica no HUD).
+    vol.set_editor_property("show_marker", False)
+    marker.set_visibility(False)
     return vol
 
 
@@ -192,6 +195,48 @@ def cheese_point(label, loc):
 def scale_brush_volume(actor, size):
     # Volumes nascem com brush de 200 uu; escala para o tamanho desejado.
     actor.set_actor_scale3d(unreal.Vector(size[0] / 200.0, size[1] / 200.0, size[2] / 200.0))
+
+
+# ---------------------------------------------------------------------------
+# Passe de arte: modelos do Blender sobre o greybox (que vira só colisão)
+# ---------------------------------------------------------------------------
+ART_MESHES = ["SM_K_Cabinets", "SM_K_Fridge", "SM_K_Trash", "SM_K_Table", "SM_K_Chairs", "SM_K_Can", "SM_K_Crates",
+              "SM_K_FloorProps", "SM_K_CounterProps", "SM_K_Window", "SM_K_Decor"]
+# Greybox coberto pela arte: fica invisível mas mantém a colisão (movimento, escalada, bots).
+HIDE_PREFIXES = ("Cabinet_", "Drawer_", "Countertop", "Ramp_", "Counter_", "Fridge", "TrashBin", "Table_", "Chair_",
+                 "FallenCan", "Crate_", "CerealBox_Floor", "Pan", "Bottle", "Shelf_Low", "FloorStripe")
+WORLD_MATS = {"Floor": "MI_W_FloorTile", "Wall_": "MI_W_Plaster", "Ceiling": "MI_W_Plaster",
+              "Baseboard_": "MI_Baseboard", "Rug": "MI_FloorRug"}
+
+
+def apply_art_pass():
+    for name in ART_MESHES:
+        mesh = unreal.load_asset("/Game/Ratucho/Assets/Environment/" + name)
+        if not mesh:
+            log("AVISO: arte %s não encontrada (rode import_art.py)" % name)
+            continue
+        a = EAS.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+        a.set_actor_label("Art_" + name[5:])
+        a.set_folder_path("Art")
+        smc = a.static_mesh_component
+        smc.set_static_mesh(mesh)
+        smc.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
+        smc.set_editor_property("can_ever_affect_navigation", False)
+    for actor in EAS.get_all_level_actors():
+        if not isinstance(actor, unreal.StaticMeshActor):
+            continue
+        label = actor.get_actor_label()
+        if label.startswith("Art_"):
+            continue
+        smc = actor.static_mesh_component
+        if label.startswith(HIDE_PREFIXES):
+            smc.set_visibility(False)
+            smc.set_cast_shadow(False)
+            continue
+        for prefix, mi_name in WORLD_MATS.items():
+            if label.startswith(prefix):
+                smc.set_material(0, unreal.load_asset(MAT_DIR + "/" + mi_name))
+    log("passe de arte aplicado")
 
 
 # ---------------------------------------------------------------------------
@@ -366,8 +411,8 @@ def build_kitchen():
     skc.set_editor_property("real_time_capture", False)
     skc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
     skc.set_editor_property("cubemap", unreal.load_asset("/Engine/EngineMaterials/DefaultCubemap.DefaultCubemap"))
-    skc.set_editor_property("intensity", 1.2)
-    skc.set_editor_property("light_color", rgb(255, 222, 188))
+    skc.set_editor_property("intensity", 4.0)
+    skc.set_editor_property("light_color", rgb(255, 236, 218))
     skc.set_editor_property("lower_hemisphere_is_black", False)
 
     for i, (x, y) in enumerate([(-600, 0), (800, -300), (-900, 900), (600, 900)]):
@@ -381,18 +426,47 @@ def build_kitchen():
         plc.set_editor_property("cast_shadows", False)
         plc.set_editor_property("light_color", rgb(255, 214, 170))
 
+    # Luz do sol entrando pela janela (parede leste) — a "luz da referência".
+    win = EAS.spawn_actor_from_class(unreal.RectLight, unreal.Vector(-800, 1120, 1150), unreal.Rotator(0, -28, -90))
+    win.set_actor_label("WindowSunLight")
+    win.set_folder_path("Lighting")
+    wc = win.get_component_by_class(unreal.RectLightComponent)
+    wc.set_mobility(unreal.ComponentMobility.MOVABLE)
+    wc.set_editor_property("intensity", 32000.0)
+    wc.set_editor_property("attenuation_radius", 4200.0)
+    wc.set_editor_property("source_width", 1000.0)
+    wc.set_editor_property("source_height", 900.0)
+    wc.set_editor_property("barn_door_angle", 70.0)
+    wc.set_editor_property("light_color", rgb(255, 238, 210))
+    wc.set_editor_property("cast_shadows", True)
+    for i, (loc, radius) in enumerate((((0, 0, 400), 2600.0), ((1000, -300, 900), 1400.0), ((-800, 700, 600), 1400.0))):
+        rc = EAS.spawn_actor_from_class(unreal.SphereReflectionCapture, unreal.Vector(*loc), unreal.Rotator(0, 0, 0))
+        rc.set_actor_label("ReflectionCapture_%d" % i)
+        rc.set_folder_path("Lighting")
+        rc.get_component_by_class(unreal.SphereReflectionCaptureComponent).set_editor_property("influence_radius", radius)
+
+    apply_art_pass()
+
     ppv = EAS.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 500), unreal.Rotator(0, 0, 0))
     ppv.set_actor_label("PostProcess_Global")
     ppv.set_folder_path("Lighting")
     ppv.set_editor_property("unbound", True)
     settings = ppv.get_editor_property("settings")
     settings.set_editor_property("override_auto_exposure_bias", True)
-    settings.set_editor_property("auto_exposure_bias", 0.6)
+    settings.set_editor_property("auto_exposure_bias", 1.1)
     settings.set_editor_property("override_bloom_intensity", True)
     settings.set_editor_property("bloom_intensity", 0.4)
     # Cores um pouco mais vivas (sem mexer no balanço de branco: abaixo de 6500 K a Unreal ESFRIA a imagem).
     settings.set_editor_property("override_color_saturation", True)
-    settings.set_editor_property("color_saturation", unreal.Vector4(1.12, 1.12, 1.12, 1.0))
+    settings.set_editor_property("color_saturation", unreal.Vector4(1.15, 1.15, 1.15, 1.0))
+    settings.set_editor_property("override_bloom_intensity", True)
+    settings.set_editor_property("bloom_intensity", 0.7)
+    settings.set_editor_property("override_vignette_intensity", True)
+    settings.set_editor_property("vignette_intensity", 0.35)
+    settings.set_editor_property("override_ambient_occlusion_intensity", True)
+    settings.set_editor_property("ambient_occlusion_intensity", 0.7)
+    settings.set_editor_property("override_ambient_occlusion_radius", True)
+    settings.set_editor_property("ambient_occlusion_radius", 120.0)
     ppv.set_editor_property("settings", settings)
 
     LES.save_current_level()

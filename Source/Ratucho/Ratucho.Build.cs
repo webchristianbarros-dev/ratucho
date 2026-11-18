@@ -20,7 +20,8 @@ public class Ratucho : ModuleRules
 			"NavigationSystem",
 			"GameplayTasks",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"RenderCore"
 		});
 	}
 }

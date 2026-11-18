@@ -46,6 +46,11 @@ ARatProjectile::ARatProjectile()
 		Mesh->SetMaterial(0, SolidMat.Object);
 	}
 
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CorkArt(TEXT("/Game/Ratucho/Assets/Weapons/SM_Cork.SM_Cork"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CapArt(TEXT("/Game/Ratucho/Assets/Weapons/SM_BottleCap.SM_BottleCap"));
+	CorkMeshAsset = CorkArt.Object;
+	CapMeshAsset = CapArt.Object;
+
 	Movement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Movement"));
 	Movement->SetUpdatedComponent(Collision);
 	Movement->bRotationFollowsVelocity = true;
@@ -98,6 +103,10 @@ void ARatProjectile::BeginPlay()
 		Collision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	}
 	ApplyVisual();
+	if (ARatCharacter* Shooter = Cast<ARatCharacter>(GetInstigator()))
+	{
+		Shooter->NotifyFiredVisual(); // recuo da arma em todas as máquinas
+	}
 
 	const FVector Loc = GetActorLocation();
 	RatSfx::PlayCue(this, Visual.Weapon == ERatWeaponType::CapBlaster ? ERatSfx::FireCaps : ERatSfx::FireSlingshot, &Loc);
@@ -111,9 +120,18 @@ void ARatProjectile::OnRep_Visual()
 void ARatProjectile::ApplyVisual()
 {
 	Movement->ProjectileGravityScale = Visual.GravityScale;
+	const bool bCaps = Visual.Weapon == ERatWeaponType::CapBlaster;
+	UStaticMesh* Art = bCaps ? CapMeshAsset : CorkMeshAsset;
+	if (Art)
+	{
+		// Modelos do Blender (rolha / tampinha), tamanho ampliado para leitura em jogo.
+		Mesh->SetStaticMesh(Art);
+		Mesh->SetRelativeScale3D(FVector(bCaps ? 1.4f : 1.6f));
+		Mesh->SetRelativeRotation(bCaps ? FRotator(90.f, 0.f, 0.f) : FRotator(-90.f, 0.f, 0.f));
+		return;
+	}
 	Mesh->SetRelativeScale3D(Visual.Scale);
-	// Rolha: cilindro deitado no sentido do voo. Tampinha: disco girando.
-	Mesh->SetRelativeRotation(Visual.Weapon == ERatWeaponType::CapBlaster ? FRotator(0.f, 0.f, 0.f) : FRotator(90.f, 0.f, 0.f));
+	Mesh->SetRelativeRotation(bCaps ? FRotator(0.f, 0.f, 0.f) : FRotator(90.f, 0.f, 0.f));
 	if (UMaterialInstanceDynamic* MID = Mesh->CreateAndSetMaterialInstanceDynamic(0))
 	{
 		MID->SetVectorParameterValue(TEXT("Color"), Visual.Color);

@@ -11,8 +11,13 @@ class ARatPlayerState;
 class UFont;
 
 /**
- * HUD da partida desenhado em Canvas. Apenas EXIBE estado replicado
- * (GameState/PlayerState/personagem); nunca decide regras.
+ * HUD da partida (Canvas), no estilo da referência aprovada:
+ * - topo esquerdo: logo + lista de ratos com avatar, posição e vida do jogador;
+ * - topo centro: cronômetro e estado do queijo;
+ * - base esquerda: slots de ação (arma, E, G, R) com tecla;
+ * - base direita: minimapa redondo (você, queijo e ratos visíveis);
+ * - nomes com seta colorida sobre os ratos; feed; Tab = ranking; resultado.
+ * Só EXIBE estado replicado; nunca decide regras.
  */
 UCLASS()
 class RATUCHO_API ARatHUD : public AHUD
@@ -23,8 +28,10 @@ public:
 	virtual void DrawHUD() override;
 
 private:
+	void DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me);
 	void DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me);
-	void DrawPlayerStatus(ARatCharacter* Me);
+	void DrawActionSlots(ARatCharacter* Me);
+	void DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me);
 	void DrawCrosshair(ARatCharacter* Me);
 	void DrawNameplates(const ARatuchoGameState* GS, ARatCharacter* Me);
 	void DrawCheeseMarker(const ARatuchoGameState* GS, ARatCharacter* Me);
@@ -35,8 +42,17 @@ private:
 	void DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me);
 	void PlayPhaseSounds(const ARatuchoGameState* GS);
 
-	void Text(const FString& Str, float X, float Y, const FLinearColor& Color, float Scale, bool bCenterX = false, UFont* Font = nullptr);
+	// Primitivas
+	void Text(const FString& Str, float X, float Y, const FLinearColor& Color, float Scale, bool bCenterX = false, bool bCenterY = false);
+	FVector2D Measure(const FString& Str, float Scale) const;
 	void Panel(float X, float Y, float W, float H, const FLinearColor& Color);
+	void RoundPanel(float X, float Y, float W, float H, float R, const FLinearColor& Color);
+	void Circle(const FVector2D& C, float R, const FLinearColor& Color, int32 Segments = 24);
+	void Ring(const FVector2D& C, float R, float Thickness, const FLinearColor& Color, int32 Segments = 32);
+	void Triangle(const FVector2D& A, const FVector2D& B, const FVector2D& Cc, const FLinearColor& Color);
+	void RatAvatar(const FVector2D& C, float R, const FLinearColor& Fur, bool bHighlight);
+	void CheeseIcon(const FVector2D& C, float S);
+	void ClockIcon(const FVector2D& C, float R);
 	float S() const { return UIScale; }
 
 	TArray<ARatPlayerState*> GetRanking(const ARatuchoGameState* GS) const;

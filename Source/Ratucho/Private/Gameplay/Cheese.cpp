@@ -40,18 +40,16 @@ ACheese::ACheese()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(VisualRoot);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Mesh->SetRelativeScale3D(FVector(0.5f, 0.38f, 0.32f));
+	// Cunha de queijo com furos (Blender). Base no chão: desce o raio da colisão.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CheeseArt(TEXT("/Game/Ratucho/Assets/Props/SM_Cheese.SM_Cheese"));
+	if (CheeseArt.Succeeded())
+	{
+		Mesh->SetStaticMesh(CheeseArt.Object);
+		bArtMesh = true;
+	}
+	Mesh->SetRelativeLocation(FVector(0.f, 0.f, -24.f));
+	Mesh->SetRelativeScale3D(FVector(2.2f));
 	Mesh->SetRelativeRotation(FRotator(0.f, 25.f, 0.f));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (Cube.Succeeded())
-	{
-		Mesh->SetStaticMesh(Cube.Object);
-	}
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SolidMat(TEXT("/Game/Ratucho/Materials/Master/M_RatSolid.M_RatSolid"));
-	if (SolidMat.Succeeded())
-	{
-		Mesh->SetMaterial(0, SolidMat.Object);
-	}
 
 	Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));
 	Glow->SetupAttachment(VisualRoot);
@@ -80,12 +78,6 @@ void ACheese::BeginPlay()
 	if (HasAuthority())
 	{
 		Movement->OnProjectileStop.AddDynamic(this, &ACheese::HandleProjectileStop);
-	}
-	if (UMaterialInstanceDynamic* MID = Mesh->CreateAndSetMaterialInstanceDynamic(0))
-	{
-		MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.f, 0.78f, 0.12f));
-		MID->SetScalarParameterValue(TEXT("Emissive"), 0.35f);
-		MID->SetScalarParameterValue(TEXT("Roughness"), 0.45f);
 	}
 }
 
@@ -246,7 +238,7 @@ void ACheese::HandleProjectileStop(const FHitResult& ImpactResult)
 void ACheese::ApplyCarriedState(bool bCarried)
 {
 	Collision->SetCollisionEnabled(bCarried ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
-	VisualRoot->SetRelativeScale3D(bCarried ? FVector(0.75f) : FVector(1.f));
+	VisualRoot->SetRelativeScale3D(bCarried ? FVector(0.5f) : FVector(1.f));
 	Glow->SetIntensity(bCarried ? 900.f : 1800.f);
 }
 

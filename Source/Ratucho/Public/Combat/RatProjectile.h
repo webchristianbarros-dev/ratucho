@@ -45,6 +45,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Projectile")
 	TObjectPtr<UProjectileMovementComponent> Movement;
 
+	UPROPERTY(EditAnywhere, Category = "Ratucho|Projectile") TObjectPtr<UStaticMesh> CorkMeshAsset;
+	UPROPERTY(EditAnywhere, Category = "Ratucho|Projectile") TObjectPtr<UStaticMesh> CapMeshAsset;
+
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PostNetReceiveVelocity(const FVector& NewVelocity) override;
 	virtual void Tick(float DeltaSeconds) override;

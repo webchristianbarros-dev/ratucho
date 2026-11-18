@@ -314,8 +314,9 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		return;
 	}
 	AutoMoveTime += DeltaTime;
-	const float Yaw = AutoMoveTime * 25.f;
-	SetControlRotation(FRotator(-5.f, Yaw, 0.f));
+	// Modo 3 = vitrine: círculo menor e câmera de lado (para ver a marcha bípede/quadrúpede).
+	const float Yaw = AutoMoveTime * (AutoMoveMode == 3 ? 55.f : 25.f);
+	SetControlRotation(FRotator(-8.f, Yaw + (AutoMoveMode == 3 ? 80.f : 0.f), 0.f));
 	Rat->AddMovementInput(FRotator(0.f, Yaw, 0.f).Vector(), 1.f);
 	Rat->GetRatMovement()->SetSprinting(FMath::Fmod(AutoMoveTime, 6.f) < 3.f);
 	if (FMath::Fmod(AutoMoveTime, 2.f) < DeltaTime)
@@ -326,7 +327,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 	{
 		Rat->StopJumping();
 	}
-	if (AutoMoveMode >= 2)
+	if (AutoMoveMode == 2)
 	{
 		Rat->GetWeapon()->SetTriggerHeld(true);
 	}

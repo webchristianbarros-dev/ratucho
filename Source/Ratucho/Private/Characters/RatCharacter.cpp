@@ -3,7 +3,9 @@
 #include "AI/RatBotController.h"
 #include "Camera/CameraComponent.h"
 #include "Characters/RatMovementComponent.h"
+#include "Characters/RatPuppetComponent.h"
 #include "Combat/RatWeaponComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EnhancedInputComponent.h"
@@ -46,9 +48,10 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(RootComponent);
-	CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 40.f));
-	CameraBoom->TargetArmLength = 320.f;
-	CameraBoom->SocketOffset = FVector(0.f, 45.f, 55.f);
+	// Enquadramento da referência: câmera baixa e próxima, rato grande no quadro, levemente à esquerda.
+	CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, 30.f));
+	CameraBoom->TargetArmLength = 200.f;
+	CameraBoom->SocketOffset = FVector(0.f, 38.f, 34.f);
 	CameraBoom->bUsePawnControlRotation = true;
 	CameraBoom->bDoCollisionTest = true;
 	CameraBoom->ProbeSize = 14.f;
@@ -60,7 +63,7 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
-	FollowCamera->SetFieldOfView(85.f);
+	FollowCamera->SetFieldOfView(80.f);
 
 	Weapon = CreateDefaultSubobject<URatWeaponComponent>(TEXT("Weapon"));
 
@@ -68,48 +71,31 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 	VisualRoot->SetupAttachment(RootComponent);
 	VisualRoot->SetRelativeLocation(FVector(0.f, 0.f, -RatDims::CapsuleHalfHeight));
 
-	CheeseSocket = CreateDefaultSubobject<USceneComponent>(TEXT("CheeseSocket"));
-	CheeseSocket->SetupAttachment(VisualRoot);
-	CheeseSocket->SetRelativeLocation(FVector(-14.f, 0.f, 72.f));
-
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-
-	BodyMesh     = CreatePart(TEXT("Body"),  Sphere.Object,   FVector(-4.f, 0.f, 26.f),   FRotator::ZeroRotator,      FVector(0.62f, 0.46f, 0.46f));
-	HeadMesh     = CreatePart(TEXT("Head"),  Sphere.Object,   FVector(30.f, 0.f, 38.f),   FRotator::ZeroRotator,      FVector(0.36f, 0.32f, 0.32f));
-	NoseMesh     = CreatePart(TEXT("Nose"),  Cone.Object,     FVector(50.f, 0.f, 36.f),   FRotator(-90.f, 0.f, 0.f),  FVector(0.14f, 0.14f, 0.18f));
-	EarLeftMesh  = CreatePart(TEXT("EarL"),  Cylinder.Object, FVector(26.f, -14.f, 56.f), FRotator(0.f, 0.f, -20.f),  FVector(0.20f, 0.20f, 0.03f));
-	EarRightMesh = CreatePart(TEXT("EarR"),  Cylinder.Object, FVector(26.f, 14.f, 56.f),  FRotator(0.f, 0.f, 20.f),   FVector(0.20f, 0.20f, 0.03f));
-	TailMesh     = CreatePart(TEXT("Tail"),  Cylinder.Object, FVector(-48.f, 0.f, 18.f),  FRotator(60.f, 0.f, 0.f),   FVector(0.04f, 0.04f, 0.50f));
-	WeaponMesh   = CreatePart(TEXT("WeaponBody"), Cylinder.Object, FVector(30.f, 24.f, 30.f), FRotator(-90.f, 0.f, 0.f), FVector(0.1f, 0.1f, 0.4f));
-	WeaponTipMesh = CreatePart(TEXT("WeaponTip"), Cylinder.Object, FVector(52.f, 24.f, 30.f), FRotator(-90.f, 0.f, 0.f), FVector(0.13f, 0.13f, 0.08f));
-
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SolidMat(TEXT("/Game/Ratucho/Materials/Master/M_RatSolid.M_RatSolid"));
-	if (SolidMat.Succeeded())
+	// Rato do Blender: frente da malha = +Y -> gira -90° para alinhar com o ator (+X).
+	Puppet = CreateDefaultSubobject<URatPuppetComponent>(TEXT("Puppet"));
+	Puppet->SetupAttachment(VisualRoot);
+	Puppet->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> RatMesh(TEXT("/Game/Ratucho/Characters/Rat/SK_Rat.SK_Rat"));
+	if (RatMesh.Succeeded())
 	{
-		for (UStaticMeshComponent* Part : { BodyMesh.Get(), HeadMesh.Get(), NoseMesh.Get(), EarLeftMesh.Get(), EarRightMesh.Get(), TailMesh.Get(), WeaponMesh.Get(), WeaponTipMesh.Get() })
-		{
-			Part->SetMaterial(0, SolidMat.Object);
-		}
+		Puppet->SetSkinnedAssetAndUpdate(RatMesh.Object);
 	}
+	Puppet->SetCastShadow(true);
+
+	CheeseSocket = CreateDefaultSubobject<USceneComponent>(TEXT("CheeseSocket"));
+	CheeseSocket->SetupAttachment(Puppet);
+
+	WeaponMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WeaponMesh"));
+	WeaponMesh->SetupAttachment(Puppet);
+	WeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	WeaponMesh->SetCanEverAffectNavigation(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sling(TEXT("/Game/Ratucho/Assets/Weapons/SM_Slingshot.SM_Slingshot"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Blaster(TEXT("/Game/Ratucho/Assets/Weapons/SM_Blaster.SM_Blaster"));
+	SlingshotMeshAsset = Sling.Object;
+	BlasterMeshAsset = Blaster.Object;
+	WeaponMesh->SetStaticMesh(SlingshotMeshAsset);
 
 	GetMesh()->SetVisibility(false);
-}
-
-UStaticMeshComponent* ARatCharacter::CreatePart(const TCHAR* Name, UStaticMesh* PartMesh, const FVector& Loc, const FRotator& Rot, const FVector& Scale)
-{
-	UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-	Part->SetupAttachment(VisualRoot);
-	Part->SetStaticMesh(PartMesh);
-	Part->SetRelativeLocation(Loc);
-	Part->SetRelativeRotation(Rot);
-	Part->SetRelativeScale3D(Scale);
-	Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Part->SetGenerateOverlapEvents(false);
-	Part->SetCanEverAffectNavigation(false);
-	Part->bReceivesDecals = false;
-	return Part;
 }
 
 void ARatCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -298,7 +284,6 @@ void ARatCharacter::OnRep_IsDead()
 		const FVector Loc = GetActorLocation();
 		RatSfx::PlayCue(this, ERatSfx::Death, &Loc);
 		if (WeaponMesh) { WeaponMesh->SetVisibility(false); }
-		if (WeaponTipMesh) { WeaponTipMesh->SetVisibility(false); }
 	}
 }
 
@@ -338,6 +323,7 @@ void ARatCharacter::OnCheeseCarryChanged(bool bCarrying)
 void ARatCharacter::NotifyLocalFired()
 {
 	CombatFacingUntil = GetWorld()->GetTimeSeconds() + 0.9;
+	NotifyFiredVisual();
 	SetCombatFacing(true);
 }
 
@@ -354,27 +340,12 @@ void ARatCharacter::SetCombatFacing(bool bEnable)
 
 void ARatCharacter::UpdateWeaponVisual(ERatWeaponType WeaponType)
 {
-	if (!WeaponMesh || !WeaponTipMesh)
+	if (!WeaponMesh)
 	{
 		return;
 	}
-	if (WeaponType == ERatWeaponType::CapBlaster)
-	{
-		// Tubo verde comprido (lançador de tampinhas).
-		WeaponMesh->SetRelativeScale3D(FVector(0.12f, 0.12f, 0.5f));
-		WeaponMesh->SetRelativeLocation(FVector(34.f, 24.f, 30.f));
-		WeaponTipMesh->SetRelativeScale3D(FVector(0.17f, 0.17f, 0.1f));
-		WeaponTipMesh->SetRelativeLocation(FVector(60.f, 24.f, 30.f));
-	}
-	else
-	{
-		// Estilingue: cabo curto de madeira + forquilha.
-		WeaponMesh->SetRelativeScale3D(FVector(0.07f, 0.07f, 0.3f));
-		WeaponMesh->SetRelativeLocation(FVector(30.f, 24.f, 26.f));
-		WeaponTipMesh->SetRelativeScale3D(FVector(0.2f, 0.05f, 0.14f));
-		WeaponTipMesh->SetRelativeLocation(FVector(46.f, 24.f, 34.f));
-	}
-	ApplyColors();
+	// Lançador verde de brinquedo (como na referência) ou estilingue de madeira.
+	WeaponMesh->SetStaticMesh(WeaponType == ERatWeaponType::CapBlaster ? BlasterMeshAsset : SlingshotMeshAsset);
 }
 
 void ARatCharacter::PossessedBy(AController* NewController)
@@ -395,35 +366,22 @@ void ARatCharacter::ApplyColors()
 	{
 		FurColor = PS->RatColor;
 	}
-	const bool bCaps = Weapon && Weapon->GetWeaponType() == ERatWeaponType::CapBlaster;
-	const FLinearColor Pink(0.95f, 0.55f, 0.6f);
-	const FLinearColor WeaponBody = bCaps ? FLinearColor(0.35f, 0.9f, 0.2f) : FLinearColor(0.45f, 0.28f, 0.12f);
-	const FLinearColor WeaponTip = bCaps ? FLinearColor(0.15f, 0.3f, 0.15f) : FLinearColor(0.35f, 0.2f, 0.1f);
-
 	FurMIDs.Reset();
-	auto Paint = [this](UStaticMeshComponent* Part, const FLinearColor& C, bool bFur)
+	if (!Puppet)
 	{
-		if (!Part)
+		return;
+	}
+	const int32 FurSlot = Puppet->GetMaterialIndex(TEXT("M_RatFur"));
+	if (FurSlot != INDEX_NONE)
+	{
+		if (UMaterialInstanceDynamic* MID = Puppet->CreateDynamicMaterialInstance(FurSlot))
 		{
-			return;
+			MID->SetVectorParameterValue(TEXT("Color"), FurColor);
+			// barriga/focinho: versão clara e quente da cor do pelo
+			MID->SetVectorParameterValue(TEXT("BellyColor"), FMath::Lerp(FurColor, FLinearColor(0.96f, 0.86f, 0.74f), 0.65f));
+			FurMIDs.Add(MID);
 		}
-		if (UMaterialInstanceDynamic* MID = Part->CreateAndSetMaterialInstanceDynamic(0))
-		{
-			MID->SetVectorParameterValue(TEXT("Color"), C);
-			if (bFur)
-			{
-				FurMIDs.Add(MID);
-			}
-		}
-	};
-	Paint(BodyMesh, FurColor, true);
-	Paint(HeadMesh, FurColor, true);
-	Paint(EarLeftMesh, Pink, false);
-	Paint(EarRightMesh, Pink, false);
-	Paint(NoseMesh, Pink, false);
-	Paint(TailMesh, Pink, false);
-	Paint(WeaponMesh, WeaponBody, false);
-	Paint(WeaponTipMesh, WeaponTip, false);
+	}
 }
 
 // ============================================================================
@@ -554,34 +512,63 @@ void ARatCharacter::Tick(float DeltaSeconds)
 			DeathAnim = FMath::Min(1.f, DeathAnim + DeltaSeconds * 4.f);
 			Target = FRotator(0.f, 0.f, 90.f * DeathAnim); // tomba de lado
 		}
-		else if (RatMovement && RatMovement->IsClimbing())
-		{
-			Target = FRotator(-70.f, 0.f, 0.f);
-		}
 		VisualRoot->SetRelativeScale3D(VisualScale);
 		VisualRoot->SetRelativeRotation(FMath::RInterpTo(VisualRoot->GetRelativeRotation(), Target, DeltaSeconds, 12.f));
 
 		// Invulnerabilidade pós-respawn: pisca discretamente.
 		const bool bBlink = !bIsDead && IsInvulnerable() && FMath::Fmod(GetWorld()->GetTimeSeconds(), 0.25) < 0.08;
 		VisualRoot->SetVisibility(!bBlink, true);
-		if (bIsDead)
+		if (bIsDead && WeaponMesh)
 		{
-			if (WeaponMesh) { WeaponMesh->SetVisibility(false); }
-			if (WeaponTipMesh) { WeaponTipMesh->SetVisibility(false); }
+			WeaponMesh->SetVisibility(false);
 		}
 	}
 
-	// Flash vermelho ao levar dano.
-	if (DamageFlash > 0.f)
+	UpdateAnimation(DeltaSeconds);
+
+	// Flash vermelho ao levar dano (emissivo no pelo).
+	if (DamageFlash > 0.f || bFlashActive)
 	{
 		DamageFlash = FMath::Max(0.f, DamageFlash - DeltaSeconds * 5.f);
-		const FLinearColor C = FMath::Lerp(FurColor, FLinearColor(1.f, 0.1f, 0.05f), DamageFlash);
+		bFlashActive = DamageFlash > 0.f;
+		const FLinearColor C = FLinearColor(1.f, 0.08f, 0.04f) * (DamageFlash * 2.f);
 		for (UMaterialInstanceDynamic* MID : FurMIDs)
 		{
 			if (MID)
 			{
-				MID->SetVectorParameterValue(TEXT("Color"), C);
+				MID->SetVectorParameterValue(TEXT("Flash"), C);
 			}
 		}
+	}
+}
+
+void ARatCharacter::UpdateAnimation(float DeltaSeconds)
+{
+	if (!Puppet || !RatMovement)
+	{
+		return;
+	}
+	// Distância à câmera: ratos longe animam a cada 2 frames (economia de CPU).
+	FRatPoseInput In;
+	const FVector Vel = GetVelocity();
+	In.Speed2D = Vel.Size2D();
+	In.WalkSpeed = RatMovement->MaxWalkSpeed;
+	In.bSprintGait = In.Speed2D > RatMovement->MaxWalkSpeed * 1.15f; // vale para proxies (sem flag de corrida)
+	In.bFalling = RatMovement->IsFalling();
+	In.VerticalSpeed = Vel.Z;
+	In.bClimbing = RatMovement->IsClimbing();
+	In.ClimbSpeed = Vel.Z;
+	In.bDead = bIsDead;
+	In.RecoilAlpha = FMath::Clamp(1.f - static_cast<float>(GetWorld()->GetTimeSeconds() - LastFireVisualTime) / 0.18f, 0.f, 1.f);
+	In.AimPitch = FRotator::NormalizeAxis(GetBaseAimRotation().Pitch);
+	Puppet->UpdatePuppet(In, DeltaSeconds);
+
+	if (WeaponMesh)
+	{
+		WeaponMesh->SetRelativeTransform(Puppet->GetWeaponTransform());
+	}
+	if (CheeseSocket)
+	{
+		CheeseSocket->SetRelativeTransform(Puppet->GetCheeseTransform());
 	}
 }

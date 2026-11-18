@@ -12,6 +12,8 @@ class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class URatMovementComponent;
 class URatWeaponComponent;
+class URatPuppetComponent;
+class UStaticMesh;
 class ACheese;
 struct FInputActionValue;
 
@@ -60,6 +62,8 @@ public:
 	void NotifyLocalFired();
 	/** Bots (servidor): encara a mira enquanto luta. */
 	void SetCombatFacing(bool bEnable);
+	/** Todas as máquinas: um projétil deste rato apareceu (recuo visual da arma). */
+	void NotifyFiredVisual() { LastFireVisualTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0; }
 
 	// --- ACharacter ----------------------------------------------------------
 	virtual void Tick(float DeltaSeconds) override;
@@ -87,14 +91,11 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Combat") TObjectPtr<URatWeaponComponent> Weapon;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<USceneComponent> VisualRoot;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<USceneComponent> CheeseSocket;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> BodyMesh;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> HeadMesh;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> EarLeftMesh;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> EarRightMesh;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> NoseMesh;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> TailMesh;
+	/** Rato modelado no Blender (SK_Rat) com animação procedural. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<URatPuppetComponent> Puppet;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> WeaponMesh;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> WeaponTipMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMesh> SlingshotMeshAsset;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMesh> BlasterMeshAsset;
 
 protected:
 	virtual void BeginPlay() override;
@@ -122,8 +123,8 @@ protected:
 private:
 	void Die(AController* Killer);
 	void ApplyColors();
+	void UpdateAnimation(float DeltaSeconds);
 	ACheese* FindCheese() const;
-	UStaticMeshComponent* CreatePart(const TCHAR* Name, UStaticMesh* PartMesh, const FVector& Loc, const FRotator& Rot, const FVector& Scale);
 
 	UPROPERTY(Transient) TObjectPtr<URatMovementComponent> RatMovement;
 
@@ -137,10 +138,12 @@ private:
 	bool bCarryingCheese = false;
 	double CombatFacingUntil = 0.0;
 	bool bCombatFacing = false;
+	double LastFireVisualTime = -100.0;
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FurMIDs;
 	FLinearColor FurColor = FLinearColor(0.5f, 0.45f, 0.42f);
 	float DamageFlash = 0.f;
+	bool bFlashActive = false;
 	FVector VisualScale = FVector::OneVector;
 	float LastFallSpeed = 0.f;
 	float DeathAnim = 0.f;

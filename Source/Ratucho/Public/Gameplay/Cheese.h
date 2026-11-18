@@ -108,5 +108,6 @@ private:
 	TWeakObjectPtr<ARatCharacter> LastDropper;
 	double LastDropTime = -100.0;
 	FVector LastSafeLocation = FVector::ZeroVector;
+	bool bArtMesh = false;
 	float BobTime = 0.f;
 };
