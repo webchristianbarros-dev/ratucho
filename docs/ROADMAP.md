@@ -55,7 +55,7 @@ Referências: `docs/CONCEPT.md` (documento principal) e o prompt de produção d
 | 4 | Armas e combate: estilingue de rolhas, lançador de tampinhas, vida, kills, respawn seguro | ✅ |
 | 5 | Bots: nomes únicos, perfis, percepção, navegação, combate | ✅ v1 simples |
 | 6 | Menu e UI: Iniciar, mapa, bots, arma, HUD, feed, Tab, resultado, reinício | ✅ |
-| 7 | Arte e polimento: modelos do Blender, materiais, iluminação, perfis gráficos | 🔧 só a iluminação interna quente e o material sólido; modelos ainda não feitos |
+| 7 | Arte e polimento: modelos do Blender, materiais, iluminação, perfis gráficos | 🔧 1ª passada feita: rato 3D animado, cozinha modelada e texturizada, Lumen no Alto, HUD no estilo da referência. Ver `docs/ART.md` |
 | 8 | Validação de replicação: auditoria de autoridade e estado | ✅ regras no servidor e feed idêntico em host e cliente |
 | 9 | Listen Server com 2 processos: host + cliente, fluxo de conexão no menu | ✅ 2 processos locais. LAN entre 2 PCs não testada |
 | 10 | Build empacotado: teste sem Editor/MCP, FPS e VRAM | 🔧 ver o relatório da Etapa 10 abaixo |

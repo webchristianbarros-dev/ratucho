@@ -11,6 +11,25 @@ enum class ERatWeaponType : uint8
 	Count      UMETA(Hidden)
 };
 
+/** Personagens jogáveis (mesmo esqueleto e regras; muda só o visual). */
+UENUM(BlueprintType)
+enum class ERatCharacterType : uint8
+{
+	Pip  UMETA(DisplayName = "Pip"),
+	Neve UMETA(DisplayName = "Neve"),
+	Vovo UMETA(DisplayName = "Vovô"),
+	Count UMETA(Hidden)
+};
+
+/** Clima da partida (sorteado no início de cada rodada). */
+UENUM(BlueprintType)
+enum class ERatWeather : uint8
+{
+	SunnyDay,
+	Sunset,
+	RainyNight
+};
+
 UENUM(BlueprintType)
 enum class ERatMatchPhase : uint8
 {
@@ -84,6 +103,7 @@ struct RATUCHO_API FRatBotProfile
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot", meta = (ClampMin = "0")) float AimErrorDegrees = 3.5f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot") FLinearColor Color = FLinearColor::Gray;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot") ERatWeaponType PreferredWeapon = ERatWeaponType::Slingshot;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot") ERatCharacterType Character = ERatCharacterType::Pip;
 };
 
 namespace RatuchoDefaults
@@ -91,6 +111,10 @@ namespace RatuchoDefaults
 	RATUCHO_API FRatWeaponStats MakeWeaponStats(ERatWeaponType Type);
 	RATUCHO_API TArray<FRatBotProfile> MakeBotRoster();
 	RATUCHO_API TArray<FLinearColor> MakePlayerColors();
+	/** Cor de pelo padrão de cada personagem. */
+	RATUCHO_API FLinearColor CharacterFurColor(ERatCharacterType Type);
+	RATUCHO_API FText CharacterDisplayName(ERatCharacterType Type);
+	RATUCHO_API FText CharacterDescription(ERatCharacterType Type);
 
 	/** Caminhos dos mapas. */
 	inline const TCHAR* MenuMap = TEXT("/Game/Ratucho/Maps/L_MainMenu");

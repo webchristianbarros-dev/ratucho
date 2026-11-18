@@ -10,4 +10,5 @@ void ARatPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ARatPlayerState, RatColor);
 	DOREPLIFETIME(ARatPlayerState, Weapon);
 	DOREPLIFETIME(ARatPlayerState, Trait);
+	DOREPLIFETIME(ARatPlayerState, Character);
 }

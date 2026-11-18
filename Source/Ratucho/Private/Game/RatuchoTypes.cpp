@@ -54,26 +54,58 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 
 TArray<FRatBotProfile> RatuchoDefaults::MakeBotRoster()
 {
-	auto P = [](const TCHAR* Name, const TCHAR* Trait, float Aggr, float Cheese, float Opp, float Flank, float Caution, float Rand, float Aim, FLinearColor Color, ERatWeaponType W)
+	auto P = [](const TCHAR* Name, const TCHAR* Trait, float Aggr, float Cheese, float Opp, float Flank, float Caution, float Rand, float Aim, FLinearColor Color, ERatWeaponType W, ERatCharacterType Ch)
 	{
 		FRatBotProfile B;
 		B.Name = Name; B.Trait = Trait; B.Aggression = Aggr; B.CheesePriority = Cheese; B.Opportunism = Opp;
 		B.FlankBias = Flank; B.CautionHealth = Caution; B.Unpredictability = Rand; B.AimErrorDegrees = Aim;
-		B.Color = Color; B.PreferredWeapon = W;
+		B.Color = Color; B.PreferredWeapon = W; B.Character = Ch;
 		return B;
 	};
 
 	using W = ERatWeaponType;
+	using C = ERatCharacterType;
+	// Cores de pelo naturais de rato (caramelo, marrom, cinza, branco, preto) para leitura à distância.
 	return {
-		P(TEXT("Pipoca"),   TEXT("agressivo"),     0.95f, 0.35f, 0.3f, 0.1f, 0.10f, 0.10f, 3.0f, FLinearColor(0.95f, 0.85f, 0.55f), W::CapBlaster),
-		P(TEXT("Queijudo"), TEXT("caçador de queijo"), 0.35f, 1.0f, 0.2f, 0.0f, 0.20f, 0.05f, 4.0f, FLinearColor(0.85f, 0.6f, 0.2f), W::Slingshot),
-		P(TEXT("Fubá"),     TEXT("oportunista"),   0.6f, 0.55f, 1.0f, 0.2f, 0.25f, 0.10f, 3.5f, FLinearColor(0.9f, 0.75f, 0.35f), W::Slingshot),
-		P(TEXT("Bigode"),   TEXT("flanqueador"),   0.7f, 0.5f, 0.4f, 1.0f, 0.20f, 0.10f, 3.0f, FLinearColor(0.25f, 0.22f, 0.2f), W::CapBlaster),
-		P(TEXT("Nina"),     TEXT("cautelosa"),     0.45f, 0.6f, 0.4f, 0.3f, 0.50f, 0.05f, 2.5f, FLinearColor(0.92f, 0.92f, 0.95f), W::Slingshot),
-		P(TEXT("Parafuso"), TEXT("imprevisível"),  0.6f, 0.6f, 0.3f, 0.5f, 0.20f, 0.60f, 5.0f, FLinearColor(0.45f, 0.5f, 0.6f), W::CapBlaster),
-		P(TEXT("Farofa"),   TEXT("equilibrado"),   0.55f, 0.55f, 0.5f, 0.3f, 0.30f, 0.15f, 3.5f, FLinearColor(0.7f, 0.45f, 0.3f), W::Slingshot),
-		P(TEXT("Tampinha"), TEXT("veloz"),         0.65f, 0.7f, 0.3f, 0.6f, 0.30f, 0.20f, 4.0f, FLinearColor(0.55f, 0.35f, 0.5f), W::CapBlaster),
+		P(TEXT("Pipoca"),   TEXT("agressivo"),     0.95f, 0.35f, 0.3f, 0.1f, 0.10f, 0.10f, 3.0f, FLinearColor(0.7f, 0.5f, 0.28f), W::CapBlaster, C::Pip),
+		P(TEXT("Queijudo"), TEXT("caçador de queijo"), 0.35f, 1.0f, 0.2f, 0.0f, 0.20f, 0.05f, 4.0f, FLinearColor(0.55f, 0.36f, 0.2f), W::Slingshot, C::Vovo),
+		P(TEXT("Fubá"),     TEXT("oportunista"),   0.6f, 0.55f, 1.0f, 0.2f, 0.25f, 0.10f, 3.5f, FLinearColor(0.85f, 0.7f, 0.45f), W::Slingshot, C::Pip),
+		P(TEXT("Bigode"),   TEXT("flanqueador"),   0.7f, 0.5f, 0.4f, 1.0f, 0.20f, 0.10f, 3.0f, FLinearColor(0.2f, 0.18f, 0.17f), W::CapBlaster, C::Vovo),
+		P(TEXT("Nina"),     TEXT("cautelosa"),     0.45f, 0.6f, 0.4f, 0.3f, 0.50f, 0.05f, 2.5f, FLinearColor(0.95f, 0.94f, 0.92f), W::Slingshot, C::Neve),
+		P(TEXT("Parafuso"), TEXT("imprevisível"),  0.6f, 0.6f, 0.3f, 0.5f, 0.20f, 0.60f, 5.0f, FLinearColor(0.45f, 0.45f, 0.48f), W::CapBlaster, C::Pip),
+		P(TEXT("Farofa"),   TEXT("equilibrado"),   0.55f, 0.55f, 0.5f, 0.3f, 0.30f, 0.15f, 3.5f, FLinearColor(0.75f, 0.6f, 0.5f), W::Slingshot, C::Neve),
+		P(TEXT("Tampinha"), TEXT("veloz"),         0.65f, 0.7f, 0.3f, 0.6f, 0.30f, 0.20f, 4.0f, FLinearColor(0.32f, 0.22f, 0.16f), W::CapBlaster, C::Pip),
 	};
+}
+
+FLinearColor RatuchoDefaults::CharacterFurColor(ERatCharacterType Type)
+{
+	switch (Type)
+	{
+	case ERatCharacterType::Neve: return FLinearColor(0.93f, 0.92f, 0.9f);
+	case ERatCharacterType::Vovo: return FLinearColor(0.5f, 0.5f, 0.52f);
+	default:                      return FLinearColor(0.4f, 0.25f, 0.15f);
+	}
+}
+
+FText RatuchoDefaults::CharacterDisplayName(ERatCharacterType Type)
+{
+	switch (Type)
+	{
+	case ERatCharacterType::Neve: return LOCTEXT("CharNeve", "Neve");
+	case ERatCharacterType::Vovo: return LOCTEXT("CharVovo", "Vovô");
+	default:                      return LOCTEXT("CharPip", "Pip");
+	}
+}
+
+FText RatuchoDefaults::CharacterDescription(ERatCharacterType Type)
+{
+	switch (Type)
+	{
+	case ERatCharacterType::Neve: return LOCTEXT("CharNeveDesc", "Branquinha, esperta e rápida no gatilho.");
+	case ERatCharacterType::Vovo: return LOCTEXT("CharVovoDesc", "Veterano da cozinha. Óculos, boina e calma.");
+	default:                      return LOCTEXT("CharPipDesc", "Jovem, curioso e cheio de energia.");
+	}
 }
 
 TArray<FLinearColor> RatuchoDefaults::MakePlayerColors()

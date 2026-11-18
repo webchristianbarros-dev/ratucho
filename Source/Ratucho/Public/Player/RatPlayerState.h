@@ -25,6 +25,10 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")
 	ERatWeaponType Weapon = ERatWeaponType::Slingshot;
 
+	/** Personagem escolhido (Pip, Neve, Vovô). */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")
+	ERatCharacterType Character = ERatCharacterType::Pip;
+
 	/** Traço de personalidade (bots) — só informativo. */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")
 	FString Trait;

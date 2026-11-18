@@ -19,7 +19,8 @@ namespace RatAxes
 URatPuppetComponent::URatPuppetComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	PrimaryComponentTick.bCanEverTick = false; // dirigido pelo personagem
+	// O tick do PoseableMesh é o que aplica BoneSpaceTransforms na malha (sem ele as patas não mexiam).
+	PrimaryComponentTick.bCanEverTick = true;
 	SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetGenerateOverlapEvents(false);
 	bReceivesDecals = false;

@@ -58,8 +58,8 @@ FString ARatuchoGameMode::InitNewPlayer(APlayerController* NewPlayerController, 
 		const int32 Index = NextHumanIndex++;
 		const int32 WeaponOpt = UGameplayStatics::GetIntOption(Options, TEXT("Weapon"), static_cast<int32>(HostWeapon));
 		PS->Weapon = static_cast<ERatWeaponType>(FMath::Clamp(WeaponOpt, 0, 1));
-		const TArray<FLinearColor> Colors = RatuchoDefaults::MakePlayerColors();
-		PS->RatColor = Colors[(Index - 1) % Colors.Num()];
+		PS->Character = static_cast<ERatCharacterType>(FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Char"), 0), 0, 2));
+		PS->RatColor = RatuchoDefaults::CharacterFurColor(PS->Character);
 
 		// "Name" é preenchido pela engine com o nome do computador; usamos "RatName".
 		FString Name = UGameplayStatics::ParseOption(Options, TEXT("RatName"));
@@ -285,6 +285,7 @@ void ARatuchoGameMode::SpawnBots()
 			PS->RatColor = Profile.Color;
 			PS->Weapon = Profile.PreferredWeapon;
 			PS->Trait = Profile.Trait;
+			PS->Character = Profile.Character;
 		}
 		RestartPlayer(Bot);
 		Bots.Add(Bot);
