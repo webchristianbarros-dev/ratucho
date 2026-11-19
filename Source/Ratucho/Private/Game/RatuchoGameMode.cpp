@@ -50,6 +50,7 @@ void ARatuchoGameMode::InitGame(const FString& MapName, const FString& Options, 
 	AutoRestartDelay = FMath::Max(0, UGameplayStatics::GetIntOption(Options, TEXT("AutoRestart"), 0));
 	bLogBots = UGameplayStatics::GetIntOption(Options, TEXT("BotLog"), 0) != 0;
 	bSpawnCat = UGameplayStatics::GetIntOption(Options, TEXT("Cat"), 1) != 0;
+	RoundDuration = FMath::Max(10, UGameplayStatics::GetIntOption(Options, TEXT("RoundTime"), FMath::RoundToInt(RoundDuration))); // testes
 	bSpawnVehicles = UGameplayStatics::GetIntOption(Options, TEXT("Vehicles"), 1) != 0;
 	UE_LOG(LogRatucho, Display, TEXT("InitGame %s: Bots=%d (max %d) HostWeapon=%d"), *MapName, RequestedBots, MaxBots, static_cast<int32>(HostWeapon));
 }
@@ -473,6 +474,11 @@ ARatSpawnPoint* ARatuchoGameMode::SelectSpawnPoint(AController* For) const
 		{
 			continue;
 		}
+		// Nunca onde o gato está (nem dentro, nem embaixo, nem na frente dele).
+		if (Cat && FVector::Dist2D(Cat->GetActorLocation(), Loc) < (Cat->IsHunting() ? 2200.f : 1500.f))
+		{
+			continue;
+		}
 
 		float MinDist = 5000.f;
 		int32 VisibleEnemies = 0;
@@ -506,7 +512,21 @@ ARatSpawnPoint* ARatuchoGameMode::SelectSpawnPoint(AController* For) const
 			Best = P;
 		}
 	}
-	ARatSpawnPoint* Chosen = Best ? Best : Points[FMath::RandRange(0, Points.Num() - 1)];
+	ARatSpawnPoint* Chosen = Best;
+	if (!Chosen)
+	{
+		// nenhum ponto ideal: o mais longe do gato
+		Chosen = Points[FMath::RandRange(0, Points.Num() - 1)];
+		if (Cat)
+		{
+			float Far = -1.f;
+			for (ARatSpawnPoint* P : Points)
+			{
+				const float D = FVector::Dist2D(P->GetActorLocation(), Cat->GetActorLocation());
+				if (D > Far) { Far = D; Chosen = P; }
+			}
+		}
+	}
 	RecentSpawnUse.Add(Chosen, Now);
 	return Chosen;
 }

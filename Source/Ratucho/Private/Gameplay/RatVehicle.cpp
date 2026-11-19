@@ -22,12 +22,13 @@ namespace
 
 const FRatVehicleSpec& ARatVehicle::Spec(ERatVehicleType Type)
 {
-	//                         malha                                                           nome        vel.   acel.  curva  aderência vida  atropelo  caixa (meia)              pés   x    pula   turbo
+	// Tamanho de brinquedo do rato (rato = 72 cm): patinete com o guidão no ombro, rato dentro do pote/da lata.
+	//  malha                                                                                   nome                    vel.    acel.   curva  ader. vida   atrop. caixa (meia)              pés    x      escala giro
 	static const FRatVehicleSpec Specs[] = {
-		{ TEXT("/Game/Ratucho/Assets/Ratazana/Vehicles/SM_Veh_Skate.SM_Veh_Skate"),           TEXT("Skate"),             1450.f, 950.f, 120.f, 0.35f,  60.f, 22.f, FVector(105.f, 40.f, 22.f), 52.f,   0.f, true,  false },
-		{ TEXT("/Game/Ratucho/Assets/Ratazana/Vehicles/SM_Veh_Scooter.SM_Veh_Scooter"),       TEXT("Patinete"),          1200.f, 1150.f, 165.f, 0.8f,  80.f, 28.f, FVector(112.f, 38.f, 26.f), 38.f, -45.f, false, true  },
-		{ TEXT("/Game/Ratucho/Assets/Ratazana/Vehicles/SM_Veh_YogurtCart.SM_Veh_YogurtCart"), TEXT("Carrinho de Iogurte"), 950.f, 720.f, 100.f, 0.9f, 170.f, 45.f, FVector(90.f, 68.f, 48.f), 48.f, -30.f, false, false },
-		{ TEXT("/Game/Ratucho/Assets/Ratazana/Vehicles/SM_Veh_CanCar.SM_Veh_CanCar"),         TEXT("Lata Turbo"),        1080.f, 820.f, 105.f, 0.85f, 220.f, 60.f, FVector(100.f, 60.f, 55.f), 118.f,  0.f, false, true  },
+		{ TEXT("/Game/Ratucho/Assets/Ratazana/Vehicles/SM_Veh_Skate.SM_Veh_Skate"),           TEXT("Skate"),               1450.f, 950.f,  120.f, 0.35f,  60.f, 22.f, FVector(62.f, 24.f, 16.f),  32.f,   0.f, false, false, 0.59f,   0.f },
+		{ TEXT("/Game/Ratucho/Assets/Ratazana/Vehicles/SM_Veh_Scooter.SM_Veh_Scooter"),       TEXT("Patinete"),            1200.f, 1150.f, 165.f, 0.8f,   80.f, 28.f, FVector(62.f, 22.f, 16.f),  20.f, -18.f, false, true,  0.54f,   0.f },
+		{ TEXT("/Game/Ratucho/Assets/Ratazana/Vehicles/SM_Veh_YogurtCart.SM_Veh_YogurtCart"), TEXT("Carrinho de Iogurte"),  950.f, 720.f,  100.f, 0.9f,  170.f, 45.f, FVector(58.f, 44.f, 30.f),  22.f,  24.f, false, false, 0.63f, 180.f },
+		{ TEXT("/Game/Ratucho/Assets/Ratazana/Vehicles/SM_Veh_CanCar.SM_Veh_CanCar"),         TEXT("Lata Turbo"),          1080.f, 820.f,  105.f, 0.85f, 220.f, 60.f, FVector(96.f, 58.f, 48.f),  30.f, -52.f, false, true,  0.95f,   0.f },
 	};
 	return Specs[FMath::Clamp(static_cast<int32>(Type), 0, 3)];
 }
@@ -125,6 +126,7 @@ void ARatVehicle::ApplyTypeVisual()
 		Body->SetStaticMesh(M);
 	}
 	Body->SetRelativeLocation(FVector(0.f, 0.f, -S.BoxExtent.Z));
+	Body->SetRelativeScale3D(FVector(S.MeshScale));
 	Seat->SetRelativeLocation(FVector(S.SeatX, 0.f, -S.BoxExtent.Z + S.SeatZ));
 }
 
@@ -203,6 +205,8 @@ void ARatVehicle::ServerExit(bool bEjected)
 	ARatCharacter* Rat = Driver;
 	Driver = nullptr;
 	DriveInput = FVector2D::ZeroVector;
+	bDriftHeld = false;
+	bBoostHeld = false;
 	Box->IgnoreActorWhenMoving(Rat, false);
 	Rat->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	// desce ao lado do veículo (lado esquerdo, depois o direito, depois em cima)
@@ -330,14 +334,22 @@ void ARatVehicle::Simulate(float Dt)
 	}
 
 	// volante: vira mais conforme a velocidade; de ré inverte. Velocidade antiga vira deslize lateral (derrapagem).
+	// Espaço segurado = freio de mão: a traseira solta, vira bem mais e a velocidade vira derrapagem de lado
+	const bool bDrift = bCanDrive && bDriftHeld && bGrounded && FMath::Abs(Speed) > 250.f;
 	const FVector OldVel = GetActorForwardVector() * Speed + LateralVel;
-	const float TurnFactor = FMath::Clamp(FMath::Abs(Speed) / 380.f, 0.f, 1.f) * (bGrounded ? 1.f : 0.35f);
+	const float TurnFactor = FMath::Clamp(FMath::Abs(Speed) / 380.f, 0.f, 1.f) * (bGrounded ? 1.f : 0.35f) * (bDrift ? 1.75f : 1.f);
 	float Yaw = GetActorRotation().Yaw + Steer * S.TurnRate * TurnFactor * FMath::Sign(Speed == 0.f ? 1.f : Speed) * Dt;
 	const FVector F = FRotator(0.f, Yaw, 0.f).Vector();
 	if (bGrounded)
 	{
+		const float Grip = bDrift ? 0.08f : S.Grip;
 		Speed = FVector::DotProduct(OldVel, F);
-		LateralVel = (OldVel - F * Speed) * FMath::Exp(-S.Grip * 9.f * Dt);
+		LateralVel = (OldVel - F * Speed) * FMath::Exp(-Grip * 9.f * Dt);
+		if (bDrift)
+		{
+			Speed *= FMath::Exp(-0.35f * Dt); // derrapar gasta um pouco de velocidade
+			VisualBump = FMath::Max(VisualBump, 0.12f);
+		}
 	}
 	SetActorRotation(FRotator(0.f, Yaw, 0.f));
 
@@ -479,7 +491,7 @@ void ARatVehicle::Tick(float DeltaSeconds)
 	const float Rumble = FMath::Abs(Speed) > 50.f ? FMath::Sin(GetWorld()->GetTimeSeconds() * 30.f) * 0.6f * FMath::Clamp(FMath::Abs(Speed) / 1200.f, 0.f, 1.f) : 0.f;
 	const FRatVehicleSpec& S = GetSpec();
 	Body->SetRelativeLocation(FVector(0.f, 0.f, -S.BoxExtent.Z + Rumble + VisualBump * 4.f));
-	Body->SetRelativeRotation(FRotator(-Speed / FMath::Max(1.f, S.MaxSpeed) * 1.5f + Shake * 0.5f, 0.f, VisualRoll + Shake));
+	Body->SetRelativeRotation(FRotator(-Speed / FMath::Max(1.f, S.MaxSpeed) * 1.5f + Shake * 0.5f, S.MeshYaw, VisualRoll + Shake));
 }
 
 #undef LOCTEXT_NAMESPACE

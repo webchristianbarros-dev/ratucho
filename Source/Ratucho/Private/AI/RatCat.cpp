@@ -55,6 +55,30 @@ ARatCat::ARatCat()
 	PoseMeshes = { MWalk.Object, MStand.Object, MPounce.Object, MSit.Object, MSleep.Object };
 	Body->SetStaticMesh(MWalk.Object);
 
+	// Gato articulado: partes cortadas da pose em pé (cat_rig_ratazana.py), pivôs em cm (CatRig_pivots.json)
+	RigRoot = CreateDefaultSubobject<USceneComponent>(TEXT("RigRoot"));
+	RigRoot->SetupAttachment(Cap);
+	RigRoot->SetRelativeLocation(FVector(0.f, 0.f, -CatHalfHeight));
+	auto MakePart = [this](const TCHAR* Name, const TCHAR* Path, const FVector& Pivot) -> UStaticMeshComponent*
+	{
+		UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		C->SetupAttachment(RigRoot);
+		C->SetRelativeLocation(Pivot);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCanEverAffectNavigation(false);
+		ConstructorHelpers::FObjectFinder<UStaticMesh> M(Path);
+		C->SetStaticMesh(M.Object);
+		return C;
+	};
+	RigBody = MakePart(TEXT("RigBody"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_Body.SM_CatRig_Body"), FVector::ZeroVector);
+	RigLegs = {
+		MakePart(TEXT("RigLegFL"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegFL.SM_CatRig_LegFL"), FVector(60.96f, -48.27f, 122.49f)),
+		MakePart(TEXT("RigLegFR"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegFR.SM_CatRig_LegFR"), FVector(60.3f, 49.49f, 122.49f)),
+		MakePart(TEXT("RigLegBL"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegBL.SM_CatRig_LegBL"), FVector(-89.27f, -57.14f, 122.49f)),
+		MakePart(TEXT("RigLegBR"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegBR.SM_CatRig_LegBR"), FVector(-88.31f, 58.39f, 122.49f)),
+	};
+	RigTail = MakePart(TEXT("RigTail"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_Tail.SM_CatRig_Tail"), FVector(-122.69f, 0.87f, 171.57f));
+
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->bRunPhysicsWithNoController = true;
 	Move->bOrientRotationToMovement = true;
@@ -701,6 +725,15 @@ void ARatCat::UpdateVisual(float Dt)
 	AnimTime += Dt;
 	VisualPounce = FMath::Max(0.f, VisualPounce - Dt * 1.8f);
 	const float Speed = GetVelocity().Size2D();
+	// andando, correndo ou parado em pé: gato articulado (patas de verdade); bote/sentado/dormindo: pose inteira
+	const bool bRig = (Pose == ERatCatPose::Walk || Pose == ERatCatPose::Stand) && RigBody && RigBody->GetStaticMesh();
+	Body->SetVisibility(!bRig);
+	RigRoot->SetVisibility(bRig, true);
+	if (bRig)
+	{
+		UpdateRig(Dt, Speed);
+		return;
+	}
 	FVector Offset(0.f, 0.f, -CatHalfHeight);
 	FRotator Rot = FRotator::ZeroRotator;
 	FVector Scale(1.f);
@@ -743,6 +776,40 @@ void ARatCat::UpdateVisual(float Dt)
 	Body->SetRelativeLocation(Offset);
 	Body->SetRelativeRotation(Rot);
 	Body->SetRelativeScale3D(Scale);
+}
+
+void ARatCat::UpdateRig(float Dt, float Speed)
+{
+	// Passo: andando, patas em diagonal (FL+BR / FR+BL); correndo, galope (dianteiras juntas, traseiras juntas)
+	const float WalkT = FMath::Clamp(Speed / 260.f, 0.f, 1.f);
+	RunBlend = FMath::FInterpTo(RunBlend, Speed > PatrolSpeed * 1.35f ? 1.f : 0.f, Dt, 5.f);
+	const float Stride = FMath::Lerp(240.f, 360.f, RunBlend);              // cm por ciclo
+	GaitPhase = FMath::Fmod(GaitPhase + Speed / Stride * 2.f * PI * Dt, 2.f * PI);
+	const float P = GaitPhase;
+	const float Amp = FMath::Lerp(24.f, 38.f, RunBlend) * WalkT;
+	//                          FL     FR     BL      BR
+	const float WalkOff[4] = { 0.f,   PI,    PI,     0.f };
+	const float RunOff[4] = { 0.f,   0.35f, PI,     PI + 0.35f };
+	static const FVector Pivots[4] = { FVector(60.96f, -48.27f, 122.49f), FVector(60.3f, 49.49f, 122.49f), FVector(-89.27f, -57.14f, 122.49f), FVector(-88.31f, 58.39f, 122.49f) };
+	for (int32 i = 0; i < 4 && i < RigLegs.Num(); ++i)
+	{
+		const float Ph = P + FMath::Lerp(WalkOff[i], RunOff[i], RunBlend);
+		const float Swing = FMath::Sin(Ph) * Amp;
+		const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * FMath::Lerp(7.f, 14.f, RunBlend) * WalkT; // pata que vai para a frente sobe
+		RigLegs[i]->SetRelativeLocation(Pivots[i] + FVector(0.f, 0.f, Lift));
+		RigLegs[i]->SetRelativeRotation(FRotator(Swing, 0.f, 0.f));
+	}
+	// corpo: sobe e desce a cada passo; no galope balança para a frente e para trás
+	const float Bob = FMath::Abs(FMath::Sin(P)) * FMath::Lerp(4.f, 14.f, RunBlend) * WalkT;
+	const float Rock = FMath::Sin(P) * 5.f * RunBlend * WalkT;
+	const float Roll = FMath::Sin(P) * 1.5f * (1.f - RunBlend) * WalkT;
+	const float Breath = 1.f + 0.01f * FMath::Sin(AnimTime * 2.2f) * (1.f - WalkT);
+	RigRoot->SetRelativeLocation(FVector(0.f, 0.f, -CatHalfHeight + Bob));
+	RigBody->SetRelativeRotation(FRotator(Rock, 0.f, Roll));
+	RigBody->SetRelativeScale3D(FVector(1.f, 1.f, Breath));
+	// rabo: balança devagar parado, mais rápido andando; correndo vai para trás e para cima
+	const float Sway = FMath::Sin(AnimTime * FMath::Lerp(1.6f, 4.f, WalkT)) * FMath::Lerp(14.f, 8.f, RunBlend);
+	RigTail->SetRelativeRotation(FRotator(-12.f * RunBlend + 4.f * FMath::Sin(P * 2.f) * WalkT, Sway, 0.f));
 }
 
 void ARatCat::Tick(float DeltaSeconds)

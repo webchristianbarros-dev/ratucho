@@ -90,10 +90,10 @@ Percepção: visão de 38 m com cone de 150° e linha de visão, "audição" a 6
 | Teste | `?Cat=0` desliga o gato; `RatAutoMove 14` segue o gato com a câmera | ~6 pegas a cada 90 s com 6 ratos |
 
 ## Veículos (ARatVehicle, `Source/Ratucho/Private/Gameplay/RatVehicle.cpp`)
-E entra/sai; W/S acelera e freia/dá ré; A/D vira (vira mais rápido em velocidade). O rato continua sendo ele: leva tiro, segura o queijo, pode ser pego pelo gato e atira de cima do veículo.
+E entra/sai; W/S (ou setas) acelera e freia/dá ré; A/D vira; Espaço segurado = freio de mão/derrapagem (aderência 0,08, curva 1,75x). Veículos do tamanho do rato (escala 0,54–0,95 da malha), não sobem em móveis. O rato continua sendo ele: leva tiro, segura o queijo, pode ser pego pelo gato e atira de cima do veículo.
 | Veículo | Vel. máx. | Acel. | Curva | Aderência | Vida | Atropelo | Especial |
 |---|---|---|---|---|---|---|---|
-| Skate | 1450 | 950 | 120°/s | 0,35 (derrapa) | 60 | 22 | Espaço = ollie |
+| Skate | 1450 | 950 | 120°/s | 0,35 (derrapa) | 60 | 22 | o mais rápido |
 | Patinete | 1200 | 1150 | 165°/s | 0,8 | 80 | 28 | Shift = turbo |
 | Carrinho de Iogurte | 950 | 720 | 100°/s | 0,9 | 170 | 45 | resistente |
 | Lata Turbo | 1080 | 820 | 105°/s | 0,85 | 220 | 60 | Shift = turbo |
@@ -101,4 +101,4 @@ E entra/sai; W/S acelera e freia/dá ré; A/D vira (vira mais rápido em velocid
 - Portador do queijo dirige a 85% da velocidade.
 - Atropelo: acima de 320 cm/s; dano = atropelo × (velocidade/máx.), arremessa o rato.
 - Batida forte em parede (acima de 900 cm/s de impacto) machuca o veículo; tiros também. Com vida 0 quebra, arremessa o motorista e volta à vaga em 20 s.
-- Os 4 estacionam espalhados no chão livre a cada partida e voltam à vaga numa nova rodada. `?Vehicles=0` desliga; `RatAutoMove 15` faz um test drive (`-RatVehStart=N`).
+- Os 4 estacionam espalhados no chão livre a cada partida e voltam à vaga numa nova rodada. `?Vehicles=0` desliga; `RatAutoMove 15` faz um test drive (`-RatVehStart=N`); `?RoundTime=N` encurta a rodada (testes).

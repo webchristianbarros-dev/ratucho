@@ -105,4 +105,7 @@ private:
 	float AutoMoveLogTimer = 0.f;
 	bool bAutoPlaced = false;
 	double AutoStartTime = 0.0;
+	/** Câmera local da comemoração do vencedor (fim de rodada). */
+	UPROPERTY(Transient) TObjectPtr<class ACameraActor> WinnerCam;
+	float WinnerCamAngle = 0.f;
 };

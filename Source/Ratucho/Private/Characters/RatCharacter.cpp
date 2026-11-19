@@ -4,6 +4,7 @@
 #include "Camera/CameraComponent.h"
 #include "Characters/RatMovementComponent.h"
 #include "Gameplay/RatVehicle.h"
+#include "Combat/RatProjectile.h"
 #include "Characters/RatPuppetComponent.h"
 #include "Combat/RatWeaponComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -452,9 +453,9 @@ void ARatCharacter::ServerDriveInput_Implementation(FVector2D Input)
 	}
 }
 
-void ARatCharacter::ServerVehicleJump_Implementation()
+void ARatCharacter::ServerVehicleDrift_Implementation(bool bOn)
 {
-	if (DrivenVehicle) { DrivenVehicle->ServerJump(); }
+	if (DrivenVehicle) { DrivenVehicle->SetDrift(bOn); }
 }
 
 void ARatCharacter::ServerVehicleBoost_Implementation(bool bOn)
@@ -723,8 +724,8 @@ void ARatCharacter::Input_Look(const FInputActionValue& Value)
 void ARatCharacter::Input_SprintStarted(const FInputActionValue&)   { if (DrivenVehicle) { ServerVehicleBoost(true); return; } if (RatMovement) { RatMovement->SetSprinting(true); } }
 void ARatCharacter::Input_SprintCompleted(const FInputActionValue&) { if (DrivenVehicle) { ServerVehicleBoost(false); return; } if (RatMovement) { RatMovement->SetSprinting(false); } }
 void ARatCharacter::Input_MoveCompleted(const FInputActionValue&)   { if (DrivenVehicle) { SendDriveInput(FVector2D::ZeroVector); } }
-void ARatCharacter::Input_JumpStarted(const FInputActionValue&)     { if (DrivenVehicle) { ServerVehicleJump(); return; } if (!bIsDead) { Jump(); } }
-void ARatCharacter::Input_JumpCompleted(const FInputActionValue&)   { StopJumping(); }
+void ARatCharacter::Input_JumpStarted(const FInputActionValue&)     { if (DrivenVehicle) { ServerVehicleDrift(true); return; } if (!bIsDead) { Jump(); } }
+void ARatCharacter::Input_JumpCompleted(const FInputActionValue&)   { if (DrivenVehicle) { ServerVehicleDrift(false); return; } StopJumping(); }
 void ARatCharacter::Input_FireStarted(const FInputActionValue&)     { if (Weapon) { Weapon->SetTriggerHeld(true); } }
 void ARatCharacter::Input_FireCompleted(const FInputActionValue&)   { if (Weapon) { Weapon->SetTriggerHeld(false); } }
 void ARatCharacter::Input_Interact(const FInputActionValue&)        { ServerInteract(); }
@@ -797,13 +798,77 @@ void ARatCharacter::Tick(float DeltaSeconds)
 	if (VisualRoot)
 	{
 		FRotator Target(0.f, 0.f, 0.f);
+		const FVector BaseLoc(0.f, 0.f, -RatDims::CapsuleHalfHeight);
 		if (bIsDead)
 		{
-			DeathAnim = FMath::Min(1.f, DeathAnim + DeltaSeconds * 4.f);
-			Target = FRotator(0.f, 0.f, 90.f * DeathAnim); // tomba de lado
+			// Morte de desenho animado (DeathAnim = segundos desde a morte):
+			// pula girando → cai de costas e quica → patinhas tremendo → "puf" de fumaça e estrelas e some.
+			const float T0 = DeathAnim;
+			DeathAnim += DeltaSeconds;
+			const float T = DeathAnim;
+			FVector Off = BaseLoc;
+			FRotator R = FRotator::ZeroRotator;
+			FVector Sc = FVector::OneVector;
+			if (T < 0.32f)
+			{
+				const float A = T / 0.32f;
+				Off.Z += 75.f * FMath::Sin(A * PI);                  // salto
+				R = FRotator(90.f * A, 720.f * A, 0.f);               // gira e vai deitando
+				Sc = FVector(1.f - 0.15f * FMath::Sin(A * PI), 1.f - 0.15f * FMath::Sin(A * PI), 1.f + 0.25f * FMath::Sin(A * PI));
+			}
+			else
+			{
+				const float B = T - 0.32f;
+				const float Bounce = FMath::Abs(FMath::Sin(B * 14.f)) * 22.f * FMath::Exp(-B * 6.f); // quiques
+				Off.Z += 16.f + Bounce;                               // deitado de costas (não afunda no chão)
+				const float Twitch = (T < 2.3f) ? FMath::Sin(T * 38.f) * 4.f * FMath::Exp(-(T - 0.32f) * 1.2f) : 0.f;
+				R = FRotator(90.f, 0.f, Twitch);
+				if (B < 0.15f)
+				{
+					Sc = FVector(1.f, 1.f, 1.f) + FVector(0.25f, 0.25f, -0.3f) * (1.f - B / 0.15f); // amassa ao bater no chão
+				}
+				if (T > 2.4f)
+				{
+					const float C = FMath::Clamp((T - 2.4f) / 0.35f, 0.f, 1.f);
+					Sc *= FMath::Max(0.f, 1.f - C * C);                // encolhe até sumir
+					R.Yaw += 540.f * C;
+				}
+			}
+			if (T0 < 2.4f && T >= 2.4f)
+			{
+				// puf! fumaça branca + estrelinhas amarelas no lugar do corpo (só visual, em cada máquina)
+				const FVector At = VisualRoot->GetComponentLocation() + FVector(0.f, 0.f, 30.f);
+				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(0.95f, 0.95f, 0.95f), 90.f, 14, 260.f);
+				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(1.f, 0.85f, 0.2f), 40.f, 10, 420.f);
+			}
+			VisualRoot->SetRelativeLocation(Off);
+			VisualRoot->SetRelativeScale3D(Sc);
+			VisualRoot->SetRelativeRotation(R);
 		}
-		VisualRoot->SetRelativeScale3D(VisualScale);
-		VisualRoot->SetRelativeRotation(FMath::RInterpTo(VisualRoot->GetRelativeRotation(), Target, DeltaSeconds, 12.f));
+		else if (const ARatuchoGameState* WGS = GetWorld()->GetGameState<ARatuchoGameState>();
+			WGS && WGS->Phase == ERatMatchPhase::Ended && WGS->Winner && WGS->Winner == GetPlayerState())
+		{
+			// Comemoração do vencedor: pulinhos girando com o queijo, confete colorido em volta
+			CelebrateTime += DeltaSeconds;
+			const float Hop = FMath::Abs(FMath::Sin(CelebrateTime * 6.f));
+			VisualRoot->SetRelativeLocation(BaseLoc + FVector(0.f, 0.f, 42.f * Hop));
+			VisualRoot->SetRelativeScale3D(FVector(1.f + 0.12f * (1.f - Hop), 1.f + 0.12f * (1.f - Hop), 1.f - 0.15f * (1.f - Hop) + 0.1f * Hop));
+			VisualRoot->SetRelativeRotation(FRotator(0.f, FMath::Fmod(CelebrateTime * 160.f, 360.f), 0.f));
+			if (CelebrateTime - LastConfetti > 0.45f)
+			{
+				LastConfetti = CelebrateTime;
+				static const FLinearColor Colors[] = { FLinearColor(1.f, 0.82f, 0.15f), FLinearColor(1.f, 0.3f, 0.35f), FLinearColor(0.3f, 0.75f, 1.f), FLinearColor(0.45f, 1.f, 0.45f) };
+				const FVector At = GetActorLocation() + FVector(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), 160.f);
+				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, Colors[FMath::RandRange(0, 3)], 30.f, 16, 380.f);
+			}
+		}
+		else
+		{
+			CelebrateTime = 0.f;
+			VisualRoot->SetRelativeLocation(BaseLoc);
+			VisualRoot->SetRelativeScale3D(VisualScale);
+			VisualRoot->SetRelativeRotation(FMath::RInterpTo(VisualRoot->GetRelativeRotation(), Target, DeltaSeconds, 12.f));
+		}
 
 		// Invulnerabilidade pós-respawn: pisca discretamente.
 		const bool bBlink = !bIsDead && IsInvulnerable() && FMath::Fmod(GetWorld()->GetTimeSeconds(), 0.25) < 0.08;

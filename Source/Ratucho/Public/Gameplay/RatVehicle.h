@@ -11,7 +11,7 @@ class UStaticMeshComponent;
 UENUM()
 enum class ERatVehicleType : uint8
 {
-	Skate,       // o mais rápido; Espaço = ollie (pulo)
+	Skate,       // o mais rápido; derrapa fácil
 	Scooter,     // patinete: ágil; Shift = turbo
 	YogurtCart,  // carrinho de iogurte: lento, resistente, atropela forte
 	CanCar,      // lata: tanque, a maior batida
@@ -34,6 +34,8 @@ struct FRatVehicleSpec
 	float SeatX;
 	bool bCanJump;
 	bool bHasBoost;
+	float MeshScale;     // a malha exportada é reduzida para o tamanho do rato
+	float MeshYaw;       // giro da malha (o carrinho de iogurte anda com o pote na frente)
 };
 
 /**
@@ -62,6 +64,8 @@ public:
 	void SetDriveInput(const FVector2D& In) { DriveInput = In.ClampAxes(-1.f, 1.f); }
 	void ServerJump();
 	void SetBoost(bool bOn) { bBoostHeld = bOn; }
+	/** Espaço segurado: freio de mão / derrapagem (com A ou D para o lado). */
+	void SetDrift(bool bOn) { bDriftHeld = bOn; }
 
 	ARatCharacter* GetDriver() const { return Driver; }
 	ERatVehicleType GetType() const { return Type; }
@@ -103,6 +107,7 @@ private:
 	FTransform HomeTransform = FTransform::Identity;
 	FVector2D DriveInput = FVector2D::ZeroVector;
 	bool bBoostHeld = false;
+	bool bDriftHeld = false;
 	float VelZ = 0.f;
 	FVector LateralVel = FVector::ZeroVector;
 	bool bGrounded = true;

@@ -139,7 +139,7 @@ protected:
 	UFUNCTION(Server, Reliable) void ServerThrowCheese();
 	void Input_MoveCompleted(const FInputActionValue& Value);
 	UFUNCTION(Server, Unreliable) void ServerDriveInput(FVector2D Input);
-	UFUNCTION(Server, Reliable) void ServerVehicleJump();
+	UFUNCTION(Server, Reliable) void ServerVehicleDrift(bool bOn);
 	UFUNCTION(Server, Reliable) void ServerVehicleBoost(bool bOn);
 	UFUNCTION() void OnRep_DrivenVehicle();
 	void ApplyDrivingState();
@@ -186,4 +186,6 @@ private:
 	FVector VisualScale = FVector::OneVector;
 	float LastFallSpeed = 0.f;
 	float DeathAnim = 0.f;
+	float CelebrateTime = 0.f;
+	float LastConfetti = -1.f;
 };

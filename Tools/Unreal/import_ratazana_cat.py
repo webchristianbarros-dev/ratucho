@@ -22,6 +22,8 @@ def main():
             continue
         name = os.path.splitext(f)[0]            # SM_Cat_<Pose>
         short = name[3:]                         # Cat_<Pose>
+        if name.startswith("SM_CatRig_"):
+            short = "Cat_Stand"   # partes articuladas usam a textura da pose em pé (mesmas UVs)
         mi = make_mi("MI_" + short, pbr, {"BaseColor": tex(TEX_DST + "/T_%s_D" % short), "Normal": tex(TEX_DST + "/T_%s_N" % short),
                                            "RM": tex(TEX_DST + "/T_%s_RM" % short)})
         m = import_fbx(os.path.join(fdir, f), DST, name)

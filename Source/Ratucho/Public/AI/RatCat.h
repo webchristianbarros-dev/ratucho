@@ -80,6 +80,11 @@ public:
 protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Body;
 	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> PoseMeshes;
+	/** Gato articulado (andar/correr/parado): corpo, 4 patas (FL, FR, BL, BR) e rabo, com pivô no quadril. */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> RigRoot;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> RigBody;
+	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UStaticMeshComponent>> RigLegs;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> RigTail;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Pose) ERatCatPose Pose = ERatCatPose::Walk;
 	UFUNCTION() void OnRep_Pose();
@@ -129,4 +134,7 @@ private:
 	double LastProgressTime = 0.0;
 	float AnimTime = 0.f;
 	float VisualPounce = 0.f;
+	float GaitPhase = 0.f;
+	float RunBlend = 0.f;
+	void UpdateRig(float Dt, float Speed);
 };

@@ -2,6 +2,8 @@
 
 #include "AI/RatCat.h"
 #include "Gameplay/RatVehicle.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Characters/RatCharacter.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Characters/RatMovementComponent.h"
@@ -121,6 +123,11 @@ void ARatPlayerController::EnsureInputCreated()
 	MapMove(EKeys::S, true, true);
 	MapMove(EKeys::D, false, false);
 	MapMove(EKeys::A, false, true);
+	// setas também andam/dirigem (mesmo esquema do WASD)
+	MapMove(EKeys::Up, true, false);
+	MapMove(EKeys::Down, true, true);
+	MapMove(EKeys::Right, false, false);
+	MapMove(EKeys::Left, false, true);
 	{
 		FEnhancedActionKeyMapping& M = GameplayContext->MapKey(Actions.Look, EKeys::Mouse2D);
 		UInputModifierNegate* NegY = NewObject<UInputModifierNegate>(GameplayContext);
@@ -131,6 +138,7 @@ void ARatPlayerController::EnsureInputCreated()
 	}
 	GameplayContext->MapKey(Actions.Jump, EKeys::SpaceBar);
 	GameplayContext->MapKey(Actions.Sprint, EKeys::LeftShift);
+	GameplayContext->MapKey(Actions.Sprint, EKeys::RightShift);
 	GameplayContext->MapKey(Actions.Fire, EKeys::LeftMouseButton);
 	GameplayContext->MapKey(Actions.Interact, EKeys::E);
 	GameplayContext->MapKey(Actions.ThrowCheese, EKeys::G);
@@ -314,6 +322,55 @@ void ARatPlayerController::PlayerTick(float DeltaTime)
 		{
 			HideMenu();
 		}
+
+		// Vencedor: a câmera de todos voa até ele e gira devagar em volta da comemoração.
+		ARatCharacter* WinnerRat = nullptr;
+		if (bEnded && GS->Winner)
+		{
+			for (ARatCharacter* R : TActorRange<ARatCharacter>(GetWorld()))
+			{
+				if (R->GetPlayerState() == GS->Winner && !R->IsDead()) { WinnerRat = R; break; }
+			}
+		}
+		if (WinnerRat)
+		{
+			if (!WinnerCam)
+			{
+				FActorSpawnParameters P;
+				P.ObjectFlags |= RF_Transient;
+				WinnerCam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), WinnerRat->GetActorTransform(), P);
+				WinnerCamAngle = WinnerRat->GetActorRotation().Yaw;
+				if (WinnerCam && WinnerCam->GetCameraComponent())
+				{
+					WinnerCam->GetCameraComponent()->SetFieldOfView(60.f);
+					WinnerCam->GetCameraComponent()->bConstrainAspectRatio = false;
+				}
+			}
+			if (WinnerCam)
+			{
+				WinnerCamAngle += DeltaTime * 18.f;
+				const FVector Focus = WinnerRat->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+				FVector Eye = Focus + FRotator(0.f, WinnerCamAngle, 0.f).Vector() * 280.f + FVector(0.f, 0.f, 80.f);
+				// não atravessa móveis: encurta até o primeiro obstáculo (como o braço da câmera normal)
+				FHitResult CamHit;
+				FCollisionQueryParams CQ(SCENE_QUERY_STAT(RatWinnerCam), false, WinnerRat);
+				if (GetWorld()->SweepSingleByChannel(CamHit, Focus, Eye, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(14.f), CQ))
+				{
+					Eye = CamHit.Location;
+				}
+				WinnerCam->SetActorLocationAndRotation(Eye, (Focus - Eye).Rotation());
+				if (GetViewTarget() != WinnerCam)
+				{
+					SetViewTargetWithBlend(WinnerCam, 1.2f, VTBlend_Cubic);
+				}
+			}
+		}
+		else if (WinnerCam)
+		{
+			SetViewTargetWithBlend(GetPawn(), 0.4f);
+			WinnerCam->Destroy();
+			WinnerCam = nullptr;
+		}
 	}
 
 	TickAutoMove(DeltaTime);
@@ -427,7 +484,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 				const float Phase = static_cast<float>(FMath::Fmod(T, 9.0));
 				Cur->SetDriveInput(FVector2D(FMath::Sin(Phase * 1.3f) * 0.8f, Phase < 7.f ? 1.f : -0.6f));
 				Cur->SetBoost(Phase > 3.f && Phase < 3.3f);
-				if (FMath::Fmod(Phase, 3.f) < 0.05f) { Cur->ServerJump(); }
+				Cur->SetDrift(Phase > 4.5f && Phase < 6.f);
 				if (FMath::Fmod(T, 1.0) < GetWorld()->GetDeltaSeconds())
 				{
 					UE_LOG(LogRatucho, Display, TEXT("[VehTest] %s vel=%.0f vida=%.0f%% pos=%s"), *Cur->GetDisplayName().ToString(), Cur->GetSpeed(), Cur->GetHealthFrac() * 100.f, *Cur->GetActorLocation().ToCompactString());

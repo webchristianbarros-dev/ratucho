@@ -567,52 +567,10 @@ void ARatHUD::DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me)
 		Pill(CX - PW * 0.5f, PY, PW, PH, HudColors::Card);
 		Text(TimeStr, CX, PY + PH * 0.5f, HudColors::White, 1.5f, true, true);
 	}
-	// Queijo: estado + distância
-	FString CheeseText;
-	FLinearColor CheeseColor = HudColors::White;
+	// Sem placa central do queijo: a seta/pino na tela e a placa de dica já dizem onde ele está.
 	const ACheese* Cheese = GS->Cheese;
 	const ARatCharacter* CheeseCarrier = Cheese ? Cheese->GetCarrier() : nullptr;
-	if (!Cheese)
-	{
-		CheeseText = bWarm ? TEXT("Prepare-se...") : TEXT("...");
-		CheeseColor = HudColors::Dim;
-	}
-	else if (!CheeseCarrier)
-	{
-		CheeseText = TEXT("LIVRE");
-		if (Me && !Me->IsDead())
-		{
-			CheeseText += FString::Printf(TEXT("   %.0f m"), FVector::Dist(Me->GetActorLocation(), Cheese->GetActorLocation()) / 100.f);
-		}
-	}
-	else if (CheeseCarrier == Me)
-	{
-		CheeseText = TEXT("COM VOCÊ!");
-		CheeseColor = HudColors::Local;
-	}
-	else
-	{
-		CheeseText = CheeseCarrier->GetDisplayName();
-		if (Me && !Me->IsDead())
-		{
-			CheeseText += FString::Printf(TEXT("   %.0f m"), FVector::Dist(Me->GetActorLocation(), CheeseCarrier->GetActorLocation()) / 100.f);
-		}
-		CheeseColor = HudColors::Carrier;
-	}
-	// placa do queijo (madeira, com o queijo do kit): estado + distância na janela escura
-	const float CPW = 270.f * S(), CPH = CPW * 334.f / 1024.f;
-	const float CY = PY + PH - 4.f * S();
-	if (CheesePlateTex)
-	{
-		Tex(CheesePlateTex, CX - CPW * 0.5f, CY, CPW, CPH);
-		Text(CheeseText, CX - CPW * 0.5f + CPW * 0.63f, CY + CPH * 0.5f, CheeseColor, 0.85f, true, true);
-	}
-	else
-	{
-		Pill(CX - CPW * 0.5f, CY, CPW, 38.f * S(), HudColors::Card);
-		Text(CheeseText, CX, CY + 19.f * S(), CheeseColor, 0.95f, true, true);
-	}
-
+	const float CY = PY + PH, CPH = 0.f;
 	if (bWarm)
 	{
 		Text(TEXT("PREPARE-SE"), CX, Canvas->ClipY * 0.28f, HudColors::Cheese, 2.6f, true, true);
@@ -1460,29 +1418,9 @@ void ARatHUD::DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me)
 	const float Y = Canvas->ClipY - 200.f * S();
 	FString Hint;
 	FLinearColor HintColor = HudColors::Cheese;
-	if (const ARatVehicle* Veh = Me->GetDrivenVehicle())
+	if (Me->GetDrivenVehicle())
 	{
-		// painel do veículo: nome, vida do carro, turbo e comandos
-		const FRatVehicleSpec& VS = Veh->GetSpec();
-		const float PW = 420.f * S(), PH = 64.f * S();
-		// à direita, acima do minimapa (no centro cobriria o próprio rato)
-		const float PX = Canvas->ClipX - PW - 16.f * S(), PY = Canvas->ClipY - 330.f * S() - PH;
-		Pill(PX, PY, PW, PH, FLinearColor(0.08f, 0.05f, 0.03f, 0.78f), FLinearColor(1.f, 0.75f, 0.3f, 0.35f));
-		Text(Veh->GetDisplayName().ToString().ToUpper(), PX + 18.f * S(), PY + 17.f * S(), HudColors::Cheese, 0.72f, false, true);
-		Text(FString::Printf(TEXT("%.0f km/h"), FMath::Abs(Veh->GetSpeed()) * 0.036f), PX + PW - 18.f * S() - Measure(TEXT("00 km/h"), 0.62f).X, PY + 17.f * S(), HudColors::White, 0.62f, false, true);
-		const float Frac = Veh->GetHealthFrac();
-		Bar(PX + 18.f * S(), PY + 32.f * S(), VS.bHasBoost ? PW * 0.5f : PW - 36.f * S(), 9.f * S(), Frac, HealthColor(Frac));
-		if (VS.bHasBoost)
-		{
-			const float BF = Veh->GetBoostFrac();
-			Bar(PX + PW * 0.5f + 34.f * S(), PY + 32.f * S(), PW * 0.5f - 52.f * S(), 9.f * S(), BF, BF >= 1.f ? FLinearColor(0.35f, 0.8f, 1.f) : FLinearColor(0.25f, 0.4f, 0.55f));
-			Text(TEXT("TURBO"), PX + PW * 0.5f + 8.f * S(), PY + 36.f * S(), HudColors::Dim, 0.42f, true, true, false);
-		}
-		FString Keys = TEXT("W/S acelerar  •  A/D virar  •  E sair");
-		if (VS.bCanJump) { Keys += TEXT("  •  Espaço ollie"); }
-		if (VS.bHasBoost) { Keys += TEXT("  •  Shift turbo"); }
-		Text(Keys, PX + PW * 0.5f, PY + PH - 12.f * S(), FLinearColor(1.f, 0.92f, 0.78f, 0.85f), 0.5f, true, true, false);
-		return;
+		return; // dirigindo: sem painel nem velocímetro
 	}
 	const ACheese* NearCheese = GS->Cheese;
 	const bool bCheeseInReach = NearCheese && NearCheese->IsFree() && FVector::Dist(Me->GetActorLocation(), NearCheese->GetActorLocation()) <= NearCheese->PickupRange;
@@ -1619,7 +1557,13 @@ void ARatHUD::DrawScoreboard(const ARatuchoGameState* GS, const FString& Title, 
 
 void ARatHUD::DrawEndScreen(const ARatuchoGameState* GS)
 {
-	Panel(0.f, 0.f, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.f, 0.f, 0.f, 0.35f));
+	// primeiros 5 s com vencedor: só o título, a tela fica livre para a comemoração; depois o ranking final
+	const float SinceEnd = static_cast<float>(GS->GetServerWorldTimeSeconds() - GS->PhaseEndServerTime);
+	const bool bCelebrate = GS->Winner && SinceEnd < 5.f;
+	if (!bCelebrate)
+	{
+		Panel(0.f, 0.f, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.f, 0.f, 0.f, 0.35f));
+	}
 	const float CX = Canvas->ClipX * 0.5f;
 	const APlayerState* LocalPS = PlayerOwner ? PlayerOwner->PlayerState : nullptr;
 	if (GS->Winner)
@@ -1634,5 +1578,8 @@ void ARatHUD::DrawEndScreen(const ARatuchoGameState* GS)
 		Text(TEXT("NINGUÉM VENCEU"), CX, Canvas->ClipY * 0.09f, FLinearColor(1.f, 0.5f, 0.4f), 2.6f, true, true);
 		Text(TEXT("O queijo ficou livre quando o tempo acabou — todos perderam."), CX, Canvas->ClipY * 0.09f + 44.f * S(), HudColors::White, 0.95f, true, true, false);
 	}
-	DrawScoreboard(GS, TEXT("RANKING FINAL"), Canvas->ClipY * 0.2f);
+	if (!bCelebrate)
+	{
+		DrawScoreboard(GS, TEXT("RANKING FINAL"), Canvas->ClipY * 0.2f);
+	}
 }
