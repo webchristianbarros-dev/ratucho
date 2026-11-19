@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Fonts/SlateFontInfo.h"
 #include "Game/RatuchoTypes.h"
 #include "GameFramework/HUD.h"
 #include "RatHUD.generated.h"
@@ -8,15 +9,17 @@
 class ARatCharacter;
 class ARatuchoGameState;
 class ARatPlayerState;
+class UTexture2D;
 class UFont;
 
 /**
  * HUD da partida (Canvas), no estilo da referência aprovada:
- * - topo esquerdo: logo + lista de ratos com avatar, posição e vida do jogador;
- * - topo centro: cronômetro e estado do queijo;
- * - base esquerda: slots de ação (arma, E, G, R) com tecla;
- * - base direita: minimapa redondo (você, queijo e ratos visíveis);
- * - nomes com seta colorida sobre os ratos; feed; Tab = ranking; resultado.
+ * - topo esquerdo: logo RATUCHO + lista de ratos (retrato, nome, vida, posição);
+ * - topo centro: cronômetro e estado do queijo (com distância em metros);
+ * - base esquerda: cartão com o seu retrato e a sua vida; base centro: armas;
+ * - base direita: minimapa redondo (planta da cozinha, ratos, queijo, túneis);
+ * - sobre os ratos: nome colorido, seta e vida; marcador do queijo / portador;
+ * - Tab: ranking com retratos; tela de resultado.
  * Só EXIBE estado replicado; nunca decide regras.
  */
 UCLASS()
@@ -25,12 +28,14 @@ class RATUCHO_API ARatHUD : public AHUD
 	GENERATED_BODY()
 
 public:
+	ARatHUD();
 	virtual void DrawHUD() override;
 
 private:
 	void DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me);
 	void DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me);
-	void DrawActionSlots(ARatCharacter* Me);
+	void DrawStatusCard(ARatCharacter* Me);
+	void DrawWeapons(ARatCharacter* Me);
 	void DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me);
 	void DrawCrosshair(ARatCharacter* Me);
 	void DrawNameplates(const ARatuchoGameState* GS, ARatCharacter* Me);
@@ -43,24 +48,45 @@ private:
 	void PlayPhaseSounds(const ARatuchoGameState* GS);
 
 	// Primitivas
-	void Text(const FString& Str, float X, float Y, const FLinearColor& Color, float Scale, bool bCenterX = false, bool bCenterY = false);
-	FVector2D Measure(const FString& Str, float Scale) const;
+	void Text(const FString& Str, float X, float Y, const FLinearColor& Color, float Scale, bool bCenterX = false, bool bCenterY = false, bool bBold = true);
+	FVector2D Measure(const FString& Str, float Scale, bool bBold = true) const;
+	FSlateFontInfo Font(float Scale, bool bBold) const;
 	void Panel(float X, float Y, float W, float H, const FLinearColor& Color);
 	void RoundPanel(float X, float Y, float W, float H, float R, const FLinearColor& Color);
+	/** Pílula com borda clara fina e sombra (o "cartão" padrão da referência). */
+	void Pill(float X, float Y, float W, float H, const FLinearColor& Fill, const FLinearColor& Border = FLinearColor(1.f, 1.f, 1.f, 0.10f));
+	void Bar(float X, float Y, float W, float H, float Frac, const FLinearColor& Fill);
 	void Circle(const FVector2D& C, float R, const FLinearColor& Color, int32 Segments = 24);
 	void Ring(const FVector2D& C, float R, float Thickness, const FLinearColor& Color, int32 Segments = 32);
 	void Triangle(const FVector2D& A, const FVector2D& B, const FVector2D& Cc, const FLinearColor& Color);
-	void RatAvatar(const FVector2D& C, float R, const FLinearColor& Fur, bool bHighlight);
+	void Poly(const TArray<FVector2D>& Pts, const FLinearColor& Color);
+	void Tex(UTexture2D* T, float X, float Y, float W, float H, const FLinearColor& Tint = FLinearColor::White);
+	/** Retrato redondo do personagem com anel colorido. */
+	void Portrait(const FVector2D& C, float R, const ARatPlayerState* PS, const FLinearColor& RingColor, bool bDim = false);
 	void CheeseIcon(const FVector2D& C, float S);
 	void ClockIcon(const FVector2D& C, float R);
+	void HeartIcon(const FVector2D& C, float R, const FLinearColor& Color);
+	void Crown(const FVector2D& C, float W);
 	float S() const { return UIScale; }
 
 	TArray<ARatPlayerState*> GetRanking(const ARatuchoGameState* GS) const;
+	/** Cor de destaque fixa por rato (anel, nome, ponto no minimapa). Você = verde. */
+	FLinearColor AccentFor(const ARatPlayerState* PS) const;
+	ARatCharacter* PawnOf(const ARatPlayerState* PS) const;
+	UTexture2D* PortraitTexture(ERatCharacterType Type) const;
+
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> LogoTex;
+	UPROPERTY(Transient) TObjectPtr<UFont> UIFont;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> PortraitTex;
 
 	float UIScale = 1.f;
 	ERatMatchPhase LastPhase = ERatMatchPhase::Warmup;
 	int32 LastCountdown = -1;
 	bool bPhaseInit = false;
+
+	// planta do minimapa (lida do mapa uma vez)
 	bool bMinimapCached = false;
+	FBox2D MinimapRoom = FBox2D(FVector2D(-1800.f, -1400.f), FVector2D(1800.f, 1400.f));
 	TArray<FBox2D> MinimapBoxes;
+	TArray<FVector2D> MinimapHoles;
 };

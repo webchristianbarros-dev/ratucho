@@ -92,7 +92,7 @@ public:
 	ARatImpactFX();
 	void Init(const FLinearColor& Color, float Size);
 	/** Vira uma faísca: voa com velocidade, cai com gravidade e encolhe. */
-	void MakeSpark(const FVector& InVelocity, float InLifetime);
+	void MakeSpark(const FVector& InVelocity, float InLifetime, float InGravity = 980.f);
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Clarão + faíscas num ponto (só visual, local). */
@@ -103,6 +103,7 @@ private:
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
 	bool bSpark = false;
+	float Gravity = 980.f;
 	FVector Velocity = FVector::ZeroVector;
 	float Age = 0.f;
 	float Lifetime = 0.25f;

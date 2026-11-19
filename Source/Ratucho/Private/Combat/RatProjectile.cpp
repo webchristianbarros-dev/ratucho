@@ -282,9 +282,10 @@ void ARatImpactFX::Init(const FLinearColor& Color, float Size)
 	SetActorScale3D(FVector(0.05f));
 }
 
-void ARatImpactFX::MakeSpark(const FVector& InVelocity, float InLifetime)
+void ARatImpactFX::MakeSpark(const FVector& InVelocity, float InLifetime, float InGravity)
 {
 	bSpark = true;
+	Gravity = InGravity;
 	Velocity = InVelocity;
 	Lifetime = InLifetime;
 	SetLifeSpan(InLifetime + 0.1f);
@@ -322,7 +323,7 @@ void ARatImpactFX::Tick(float DeltaSeconds)
 	Age += DeltaSeconds;
 	if (bSpark)
 	{
-		Velocity.Z -= 980.f * DeltaSeconds;
+		Velocity.Z -= Gravity * DeltaSeconds;
 		AddActorWorldOffset(Velocity * DeltaSeconds);
 		const float A = FMath::Clamp(Age / Lifetime, 0.f, 1.f);
 		SetActorScale3D(FVector(FMath::Max(0.005f, MaxSize * (1.f - A))));

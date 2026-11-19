@@ -336,7 +336,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 	}
 	AutoMoveTime += DeltaTime;
 	// Vitrine: começa no centro livre da cozinha, câmera mais afastada para ver o corpo inteiro.
-	if (AutoMoveMode >= 4 && AutoMoveMode != 8 && !bAutoPlaced && HasAuthority())
+	if (AutoMoveMode >= 4 && AutoMoveMode != 8 && AutoMoveMode != 10 && !bAutoPlaced && HasAuthority())
 	{
 		bAutoPlaced = true;
 		if (AutoMoveMode != 6)
@@ -386,6 +386,25 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			{
 				UE_LOG(LogRatucho, Display, TEXT("[Tunnel] fora de qualquer buraco em %s"), *Rat->GetActorLocation().ToCompactString());
 			}
+		}
+		return;
+	}
+	if (AutoMoveMode == 10)
+	{
+		// Vitrine do queijo: fica a ~9 m dele, no chão, olhando para ele.
+		const ARatuchoGameState* GS = GetWorld()->GetGameState<ARatuchoGameState>();
+		if (const ACheese* Cheese = GS ? GS->Cheese : nullptr)
+		{
+			const FVector CL = Cheese->GetActorLocation();
+			if (!bAutoPlaced && HasAuthority())
+			{
+				bAutoPlaced = true;
+				FVector Dir = (FVector(0.f, 0.f, CL.Z) - CL).GetSafeNormal2D();
+				if (Dir.IsNearlyZero()) { Dir = FVector(-1.f, 0.f, 0.f); }
+				Rat->SetActorLocation(FVector(CL.X, CL.Y, 0.f) + Dir * 900.f + FVector(0.f, 0.f, 60.f), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			const FRotator Look = (CL + FVector(0.f, 0.f, 200.f) - Rat->GetActorLocation()).Rotation();
+			SetControlRotation(FRotator(FMath::Clamp(Look.Pitch, -20.f, 35.f), Look.Yaw, 0.f));
 		}
 		return;
 	}

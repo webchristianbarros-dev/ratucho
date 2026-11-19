@@ -85,6 +85,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Cheese")
 	TObjectPtr<UProjectileMovementComponent> Movement;
 
+	/** Facho de luz vertical (visível de longe, mesmo atrás dos móveis). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Cheese")
+	TObjectPtr<UStaticMeshComponent> Beam;
+
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
@@ -110,4 +114,7 @@ private:
 	FVector LastSafeLocation = FVector::ZeroVector;
 	bool bArtMesh = false;
 	float BobTime = 0.f;
+	float TrailTimer = 0.f;
+	FVector LastTrailLoc = FVector::ZeroVector;
+	void TickCosmeticTrail(float DeltaSeconds);
 };

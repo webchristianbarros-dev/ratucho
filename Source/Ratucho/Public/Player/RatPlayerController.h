@@ -63,6 +63,8 @@ public:
 	// --- Comandos de teste (console) ----------------------------------------
 	/** 1 = anda/corre/pula sozinho; 2 = também atira e tenta pegar o queijo. */
 	UFUNCTION(Exec) void RatAutoMove(int32 Mode);
+	/** Teste: mantém o ranking (Tab) aberto. */
+	UFUNCTION(Exec) void RatScoreboard(int32 bOn) { bScoreboardHeld = bOn != 0; }
 
 	virtual void PlayerTick(float DeltaTime) override;
 

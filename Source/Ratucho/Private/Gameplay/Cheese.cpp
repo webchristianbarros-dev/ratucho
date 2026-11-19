@@ -1,6 +1,7 @@
 #include "Gameplay/Cheese.h"
 
 #include "Characters/RatCharacter.h"
+#include "Combat/RatProjectile.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -70,6 +71,28 @@ ACheese::ACheese()
 	Glow->SetLightColor(FLinearColor(1.f, 0.8f, 0.25f));
 	Glow->SetCastShadows(false);
 
+	Beam = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Beam"));
+	Beam->SetupAttachment(Collision);
+	Beam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Beam->SetCastShadow(false);
+	Beam->SetUsingAbsoluteRotation(true);
+	Beam->SetUsingAbsoluteScale(true);
+	Beam->SetCanEverAffectNavigation(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BeamCyl(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BeamMat(TEXT("/Game/Ratucho/Materials/FX/M_CheeseBeam2.M_CheeseBeam2"));
+	if (BeamCyl.Succeeded())
+	{
+		Beam->SetStaticMesh(BeamCyl.Object);
+	}
+	if (BeamMat.Succeeded())
+	{
+		Beam->SetMaterial(0, BeamMat.Object);
+	}
+	else
+	{
+		Beam->SetVisibility(false);
+	}
+
 	Movement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Movement"));
 	Movement->SetUpdatedComponent(Collision);
 	Movement->bAutoActivate = false;
@@ -86,6 +109,8 @@ void ACheese::BeginPlay()
 {
 	Super::BeginPlay();
 	LastSafeLocation = GetActorLocation();
+	LastTrailLoc = GetActorLocation();
+	ApplyCarriedState(Carrier != nullptr);
 	if (HasAuthority())
 	{
 		Movement->OnProjectileStop.AddDynamic(this, &ACheese::HandleProjectileStop);
@@ -251,6 +276,48 @@ void ACheese::ApplyCarriedState(bool bCarried)
 	Collision->SetCollisionEnabled(bCarried ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
 	VisualRoot->SetRelativeScale3D(bCarried ? FVector(0.38f) : FVector(1.f));
 	Glow->SetIntensity(bCarried ? 900.f : 1800.f);
+	// facho: largo e alto no chão; fino quando alguém carrega (dá para seguir o portador pela cozinha)
+	const float BeamH = bCarried ? 1100.f : 1600.f;
+	const float BeamR = bCarried ? 0.22f : 0.6f;
+	Beam->SetWorldScale3D(FVector(BeamR, BeamR, BeamH / 100.f));
+	Beam->SetRelativeLocation(FVector(0.f, 0.f, BeamH * 0.5f - 20.f));
+	Beam->SetWorldRotation(FRotator::ZeroRotator);
+	if (UMaterialInstanceDynamic* MID = Beam->CreateAndSetMaterialInstanceDynamic(0))
+	{
+		MID->SetScalarParameterValue(TEXT("Intensity"), bCarried ? 4.5f : 10.0f);
+		MID->SetVectorParameterValue(TEXT("Color"), bCarried ? FLinearColor(1.f, 0.5f, 0.05f) : FLinearColor(1.f, 0.62f, 0.05f));
+	}
+}
+
+void ACheese::TickCosmeticTrail(float DeltaSeconds)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	const FVector Loc = Mesh ? Mesh->Bounds.Origin : GetActorLocation();
+	TrailTimer += DeltaSeconds;
+	const bool bCarried = !IsFree();
+	const float Speed = DeltaSeconds > 0.f ? FVector::Dist(Loc, LastTrailLoc) / DeltaSeconds : 0.f;
+	LastTrailLoc = Loc;
+	// livre: faíscas subindo devagar em volta; carregado/voando: rastro de migalhas brilhantes atrás
+	const bool bMoving = Speed > 60.f && Speed < 5000.f;
+	const float Interval = bMoving ? 0.045f : (bCarried ? 0.18f : 0.12f);
+	if (TrailTimer < Interval)
+	{
+		return;
+	}
+	TrailTimer = 0.f;
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector Jit = FMath::VRand() * (bCarried ? 8.f : 26.f);
+	if (ARatImpactFX* S = GetWorld()->SpawnActor<ARatImpactFX>(Loc + Jit, FRotator::ZeroRotator, P))
+	{
+		S->Init(FMath::RandBool() ? FLinearColor(1.f, 0.78f, 0.15f) : FLinearColor(1.f, 0.95f, 0.55f), FMath::FRandRange(0.06f, 0.11f));
+		const FVector Vel = bMoving ? FVector(FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(-20.f, 20.f), FMath::FRandRange(10.f, 50.f))
+		                            : FVector(FMath::FRandRange(-12.f, 12.f), FMath::FRandRange(-12.f, 12.f), FMath::FRandRange(40.f, 90.f));
+		S->MakeSpark(Vel, bMoving ? 0.9f : 1.2f, bMoving ? 60.f : -20.f);
+	}
 }
 
 void ACheese::OnRep_Carrier(ARatCharacter* OldCarrier)
@@ -314,6 +381,10 @@ void ACheese::Tick(float DeltaSeconds)
 
 	// Cosmético: gira e flutua quando livre.
 	BobTime += DeltaSeconds;
+	TickCosmeticTrail(DeltaSeconds);
+	Beam->SetWorldRotation(FRotator::ZeroRotator);
+	// quem carrega não vê o próprio facho (ficaria na frente da câmera); os outros veem
+	Beam->SetVisibility(!(Carrier && Carrier->IsLocallyControlled()));
 	if (IsFree())
 	{
 		VisualRoot->SetRelativeLocation(FVector(0.f, 0.f, 8.f + FMath::Sin(BobTime * 3.f) * 6.f));
