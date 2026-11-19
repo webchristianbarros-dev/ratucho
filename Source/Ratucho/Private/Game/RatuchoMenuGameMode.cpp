@@ -11,6 +11,7 @@
 #include "TimerManager.h"
 #include "UnrealClient.h"
 #include "UI/RatMenus.h"
+#include "UI/RatMenuStage.h"
 #include "Widgets/SWeakWidget.h"
 
 #define LOCTEXT_NAMESPACE "RatuchoMenu"
@@ -37,6 +38,22 @@ void ARatMenuPlayerController::BeginPlay()
 			GUS->SetOverallScalabilityLevel(1);
 			GUS->ApplySettings(false);
 		}
+	}
+	// estúdios 3D bem longe do cenário do menu (cada um com sua luz)
+	for (int32 i = 0; i < 3; ++i)
+	{
+		FActorSpawnParameters P;
+		P.ObjectFlags |= RF_Transient;
+		ARatMenuStage* S = GetWorld()->SpawnActor<ARatMenuStage>(ARatMenuStage::StaticClass(), FTransform(FVector(200000.f + i * 3000.f, 0.f, 20000.f)), P);
+		Stages.Add(S);
+	}
+	{
+		// ratos do início: Pedrinho e Nina com roupas sorteadas a cada abertura
+		auto RandAcc = [](int32 (&A)[5]) { for (int32 s = 0; s < 5; ++s) { const int32 N = RatuchoDefaults::Accessories(s).Num(); A[s] = FMath::RandRange(0, 99) < (s < 3 ? 55 : 45) ? FMath::RandRange(0, N - 1) : -1; } };
+		int32 A0[5], A1[5];
+		RandAcc(A0); RandAcc(A1);
+		if (Stages[0]) { Stages[0]->SetLook(0, A0, 0); Stages[0]->SetFacing(10.f); }
+		if (Stages[1]) { Stages[1]->SetLook(1, A1, 3); Stages[1]->SetFacing(-70.f); }
 	}
 	const ARatuchoGameMode* Defaults = GetDefault<ARatuchoGameMode>();
 	// Testes: -RatMenuPage=N abre direto numa página; -RatMenuChar=N e -RatMenuAcc=H,E,P pré-selecionam rato e roupas.

@@ -72,6 +72,9 @@ private:
 	/** Pincel de uma textura de /Game/Ratucho/UI/Textures (carregada uma vez e mantida viva). */
 	const FSlateBrush* Brush(const FString& Name);
 	FString RatAsset() const;
+	/** Pincel com a imagem ao vivo de um estúdio 3D do menu (0/1 início, 2 seleção). */
+	const FSlateBrush* StageBrush(int32 Index);
+	TSharedPtr<FSlateBrush> StageBrushes[3];
 	void GoTo(int32 NewPage);
 	void Launch();
 

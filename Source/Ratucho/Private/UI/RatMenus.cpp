@@ -1,4 +1,6 @@
 #include "UI/RatMenus.h"
+#include "UI/RatMenuStage.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 #include "Game/RatuchoMenuGameMode.h"
 #include "Game/RatuchoTypes.h"
@@ -152,6 +154,30 @@ const FSlateBrush* SRatMainMenu::Brush(const FString& Name)
 	return B.Get();
 }
 
+const FSlateBrush* SRatMainMenu::StageBrush(int32 Index)
+{
+	if (!StageBrushes[Index].IsValid())
+	{
+		ARatMenuStage* S = Owner.IsValid() ? Owner->GetStage(Index) : nullptr;
+		UMaterialInstanceDynamic* M = S ? S->GetUIMaterial() : nullptr;
+		if (!M)
+		{
+			static int32 Warned = 0;
+			if (Warned++ < 5)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[Stage] sem pincel %d: dono=%d estudio=%s"), Index, Owner.IsValid() ? 1 : 0, *GetNameSafe(S));
+			}
+			return &NoBrush;
+		}
+		StageBrushes[Index] = MakeShared<FSlateBrush>();
+		StageBrushes[Index]->SetResourceObject(M);   // material: cor da captura, opacidade = 1 - alfa (r.PostProcessing.PropagateAlpha)
+		StageBrushes[Index]->ImageSize = FVector2D(900.f, 1200.f);
+		StageBrushes[Index]->DrawAs = ESlateBrushDrawType::Image;
+		UE_LOG(LogTemp, Verbose, TEXT("[Stage] pincel %d criado com %s (pai %s)"), Index, *GetNameSafe(M), *GetNameSafe(M->Parent));
+	}
+	return StageBrushes[Index].Get();
+}
+
 FString SRatMainMenu::RatAsset() const
 {
 	return RatuchoDefaults::CharacterAssetName(static_cast<ERatCharacterType>(CharacterIdx));
@@ -181,20 +207,6 @@ void SRatMainMenu::Construct(const FArguments& InArgs)
 	NoBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
 	TileBrush = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.1f, 0.05f, 0.02f, 0.72f), 16.f, FLinearColor(0.42f, 0.24f, 0.1f, 1.f), 3.f);
 	TileSelBrush = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.35f, 0.2f, 0.05f, 0.9f), 16.f, RatMenu::Yellow, 5.f);
-
-	// Pré-carrega as imagens grandes para não engasgar ao trocar de rato ou de roupa.
-	for (int32 C = 0; C < 3; ++C)
-	{
-		const FString Rat = RatuchoDefaults::CharacterAssetName(static_cast<ERatCharacterType>(C));
-		Brush(TEXT("T_M_Rat_") + Rat);
-		for (int32 S = 0; S < RatuchoDefaults::NumAccessorySlots; ++S)
-		{
-			for (const FRatAccessory& A : RatuchoDefaults::Accessories(S))
-			{
-				Brush(FString::Printf(TEXT("T_M_Layer_%s_%s"), A.Id, *Rat));
-			}
-		}
-	}
 
 	ChildSlot
 	[
@@ -237,6 +249,21 @@ void SRatMainMenu::Tick(const FGeometry& AllottedGeometry, const double InCurren
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 	Time += InDeltaTime;
 	PageTime += InDeltaTime;
+	// estúdios 3D: só filma o que está na tela; o da seleção acompanha rato/roupas/arma escolhidos
+	if (Owner.IsValid())
+	{
+		for (int32 i = 0; i < 3; ++i)
+		{
+			if (ARatMenuStage* S = Owner->GetStage(i))
+			{
+				S->SetLive(i < 2 ? (Page == Home) : (Page == Setup));
+			}
+		}
+		if (ARatMenuStage* S = Owner->GetStage(2))
+		{
+			S->SetLook(CharacterIdx, Acc, Weapon);
+		}
+	}
 	if (Page == Intro && PageTime > 4.5)
 	{
 		GoTo(Home);
@@ -378,17 +405,12 @@ TSharedRef<SWidget> SRatMainMenu::BuildHome()
 	TWeakObjectPtr<ARatMenuPlayerController> W = Owner;
 	const FVector2D PlankSize(600.f, 96.f);
 
-	auto Showcase = [this](const TCHAR* Rat, bool bMirror)
+	// ratos 3D ao vivo (estúdios 0 e 1), animados de verdade
+	auto Showcase = [this](int32 StageIdx)
 	{
 		return SNew(SBox).WidthOverride(480.f).HeightOverride(640.f)
-			.RenderTransformPivot(FVector2D(0.5f, 1.f))
-			.RenderTransform_Lambda([this, bMirror]()
-			{
-				const float Bob = 1.f + 0.012f * FMath::Sin(static_cast<float>(Time) * 2.4f + (bMirror ? 1.7f : 0.f));
-				return TOptional<FSlateRenderTransform>(FSlateRenderTransform(FScale2f(bMirror ? -1.f : 1.f, Bob)));
-			})
 			[
-				SNew(SImage).Image(Brush(FString(TEXT("T_M_Rat_")) + Rat))
+				SNew(SImage).Image_Lambda([this, StageIdx]() { return StageBrush(StageIdx); })
 			];
 	};
 
@@ -396,11 +418,11 @@ TSharedRef<SWidget> SRatMainMenu::BuildHome()
 		// ratos de enfeite nas laterais
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(40.f, 0.f, 0.f, 10.f)
 		[
-			Showcase(TEXT("Pedrinho"), false)
+			Showcase(0)
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 40.f, 10.f)
 		[
-			Showcase(TEXT("Nina"), true)
+			Showcase(1)
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
@@ -456,27 +478,12 @@ TSharedRef<SWidget> SRatMainMenu::BuildHome()
 
 TSharedRef<SWidget> SRatMainMenu::BuildShowcase()
 {
+	// o rato escolhido, 3D ao vivo (estúdio 2), já com as roupas e a arma: o que se vê é o que vai para o jogo
 	TSharedRef<SOverlay> Rat = SNew(SOverlay)
 		+ SOverlay::Slot()
 		[
-			SNew(SImage).Image_Lambda([this]() { return Brush(TEXT("T_M_Rat_") + RatAsset()); })
+			SNew(SImage).Image_Lambda([this]() { return StageBrush(2); })
 		];
-	// camadas das roupas, renderizadas com a mesma câmera do retrato (pescoço → olhos → cabeça)
-	for (int32 S : { 4, 3, 2, 1, 0 })   // calça → blusa → pescoço → olhos → cabeça
-	{
-		Rat->AddSlot()
-		[
-			SNew(SImage).Image_Lambda([this, S]() -> const FSlateBrush*
-			{
-				const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(S);
-				if (!Cat.IsValidIndex(Acc[S]))
-				{
-					return &NoBrush;
-				}
-				return Brush(FString::Printf(TEXT("T_M_Layer_%s_%s"), Cat[Acc[S]].Id, *RatAsset()));
-			})
-		];
-	}
 
 	auto Arrow = [this](const FText& Glyph, int32 Dir)
 	{

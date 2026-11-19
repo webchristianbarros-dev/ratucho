@@ -37,6 +37,9 @@ public:
 
 	void QuitGame();
 
+	/** Estúdios 3D do menu: 0 e 1 = ratos de enfeite do início, 2 = rato escolhido na seleção. */
+	class ARatMenuStage* GetStage(int32 Index) const { return Stages.IsValidIndex(Index) ? Stages[Index].Get() : nullptr; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -44,4 +47,5 @@ protected:
 private:
 	TSharedPtr<SRatMainMenu> Menu;
 	TSharedPtr<SWidget> Container;
+	UPROPERTY(Transient) TArray<TObjectPtr<class ARatMenuStage>> Stages;
 };
