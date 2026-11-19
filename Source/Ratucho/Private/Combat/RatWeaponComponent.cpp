@@ -3,10 +3,12 @@
 #include "Camera/CameraComponent.h"
 #include "Characters/RatCharacter.h"
 #include "Combat/RatProjectile.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "Game/RatuchoGameMode.h"
 #include "Game/RatuchoGameState.h"
 #include "Net/UnrealNetwork.h"
+#include "RatuchoLog.h"
 #include "TimerManager.h"
 
 URatWeaponComponent::URatWeaponComponent()
@@ -110,7 +112,20 @@ FVector URatWeaponComponent::GetMuzzleLocation() const
 	}
 	// Saída na frente/direita do rato, à altura do peito, alinhada à mira (yaw de controle).
 	const FRotator Yaw(0.f, Rat->GetBaseAimRotation().Yaw, 0.f);
-	return Rat->GetActorLocation() + Yaw.RotateVector(FVector(45.f, 22.f, 18.f));
+	const FVector Fixed = Rat->GetActorLocation() + Yaw.RotateVector(FVector(45.f, 22.f, 18.f));
+	// Se a arma está na mão (perto da posição esperada), o tiro sai dela — fica coerente com o que se vê.
+	if (const UStaticMeshComponent* W = Rat->WeaponMesh)
+	{
+		if (W->IsVisible() && W->GetStaticMesh())
+		{
+			const FVector FromGun = W->Bounds.Origin + Yaw.Vector() * 14.f;
+			if (FVector::DistSquared(FromGun, Fixed) < FMath::Square(70.f))
+			{
+				return FromGun;
+			}
+		}
+	}
+	return Fixed;
 }
 
 FVector URatWeaponComponent::ComputeLocalAimDirection() const
@@ -123,7 +138,9 @@ FVector URatWeaponComponent::ComputeLocalAimDirection() const
 	// Mira onde a câmera aponta: traça do centro da tela e mira o ponto atingido.
 	const FVector CamLoc = Rat->FollowCamera->GetComponentLocation();
 	const FVector CamDir = Rat->FollowCamera->GetForwardVector();
-	const FVector TraceStart = CamLoc + CamDir * (Rat->CameraBoom ? 300.f : 0.f);
+	// Começa o traço na altura do rato (nem antes — acertaria o que está atrás — nem depois, se a câmera encolheu).
+	const float AlongToRat = FMath::Max(0.f, FVector::DotProduct(Rat->GetActorLocation() - CamLoc, CamDir));
+	const FVector TraceStart = CamLoc + CamDir * (AlongToRat + 10.f);
 	const FVector TraceEnd = CamLoc + CamDir * GetStats().MaxRange;
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RatAim), false, Rat);
@@ -282,6 +299,8 @@ void URatWeaponComponent::SpawnProjectile(const FVector& AimDirection)
 	const FRatWeaponStats& S = GetStats();
 	const FVector Dir = FMath::VRandCone(AimDirection, FMath::DegreesToRadians(S.SpreadDegrees));
 	const FVector Muzzle = GetMuzzleLocation();
+	UE_LOG(LogRatucho, Verbose, TEXT("[Fire] %s rat=%s muzzle=%s dir=%s aimYaw=%.0f"), *Rat->GetName(),
+		*Rat->GetActorLocation().ToCompactString(), *Muzzle.ToCompactString(), *Dir.ToCompactString(), Rat->GetBaseAimRotation().Yaw);
 
 	ARatProjectile* P = GetWorld()->SpawnActorDeferred<ARatProjectile>(ProjectileClass, FTransform(Dir.Rotation(), Muzzle), Rat, Rat, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (P)

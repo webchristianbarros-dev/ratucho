@@ -123,10 +123,13 @@ def ensure_pbr_master(def_d, def_n, def_rm):
 
 def ensure_paint_master(def_d):
     """Cor base com 'tinta': recolore as áreas claras e pouco saturadas (madeira pintada) preservando o desgaste."""
-    path = MASTER_DIR + "/M_TripoPaint"
+    # v2: máscara por saturação relativa (a v1, M_TripoPaint, quase não pintava o creme). Não apaga a v1.
+    name = "M_TripoPaint2"
+    path = MASTER_DIR + "/" + name
     if EAL.does_asset_exist(path):
-        EAL.delete_asset(path)
-    mat = ATOOLS.create_asset("M_TripoPaint", MASTER_DIR, unreal.Material, unreal.MaterialFactoryNew())
+        return unreal.load_asset(path)
+    mat = ATOOLS.create_asset(name, MASTER_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("used_with_skeletal_mesh", True)
     d = _param_tex(mat, "BaseColor", -1400, 0, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, def_d)
     paint = _vector(mat, "PaintColor", (0.78, 0.72, 0.6, 1), -1400, 300)
     amount = _scalar(mat, "PaintAmount", 0.0, -1400, 450)
@@ -137,8 +140,8 @@ def ensure_paint_master(def_d):
     # distância ao cinza = saturação aproximada
     sat = MEL.create_material_expression(mat, unreal.MaterialExpressionDistance, -950, -50)
     MEL.connect_material_expressions(d, "RGB", sat, "A"); MEL.connect_material_expressions(lum, "", sat, "B")
-    # máscara: claro (lum > 0,35) e pouco saturado
-    c035 = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -950, -250); c035.set_editor_property("r", 0.33)
+    # máscara: claro (lum linear > 0,2) e pouco saturado em relação ao brilho (creme pintado sim, madeira não)
+    c035 = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -950, -250); c035.set_editor_property("r", 0.2)
     sub = MEL.create_material_expression(mat, unreal.MaterialExpressionSubtract, -800, -250)
     MEL.connect_material_expressions(lum, "", sub, "A"); MEL.connect_material_expressions(c035, "", sub, "B")
     k6 = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -800, -150); k6.set_editor_property("r", 6.0)
@@ -146,9 +149,15 @@ def ensure_paint_master(def_d):
     MEL.connect_material_expressions(sub, "", m1, "A"); MEL.connect_material_expressions(k6, "", m1, "B")
     s1 = MEL.create_material_expression(mat, unreal.MaterialExpressionSaturate, -520, -250)
     MEL.connect_material_expressions(m1, "", s1, "")
-    k5 = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -800, 0); k5.set_editor_property("r", 5.0)
+    lmax = MEL.create_material_expression(mat, unreal.MaterialExpressionMax, -950, 50)
+    MEL.connect_material_expressions(lum, "", lmax, "A"); lmax.set_editor_property("const_b", 0.02)
+    rel = MEL.create_material_expression(mat, unreal.MaterialExpressionDivide, -850, 0)
+    MEL.connect_material_expressions(sat, "", rel, "A"); MEL.connect_material_expressions(lmax, "", rel, "B")
+    relsub = MEL.create_material_expression(mat, unreal.MaterialExpressionSubtract, -780, 0)
+    MEL.connect_material_expressions(rel, "", relsub, "A"); relsub.set_editor_property("const_b", 0.5)
+    k5 = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -800, 80); k5.set_editor_property("r", 2.5)
     m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -650, -50)
-    MEL.connect_material_expressions(sat, "", m2, "A"); MEL.connect_material_expressions(k5, "", m2, "B")
+    MEL.connect_material_expressions(relsub, "", m2, "A"); MEL.connect_material_expressions(k5, "", m2, "B")
     inv = MEL.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -520, -50)
     MEL.connect_material_expressions(m2, "", inv, "")
     s2 = MEL.create_material_expression(mat, unreal.MaterialExpressionSaturate, -400, -50)
@@ -291,4 +300,5 @@ def main():
     log("RATUCHO_TRIPO_DONE")
 
 
-main()
+if not globals().get("RATUCHO_NO_MAIN"):
+    main()

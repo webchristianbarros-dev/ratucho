@@ -62,10 +62,15 @@ protected:
 	void HandleStop(const FHitResult& Hit);
 
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastImpact(FVector_NetQuantize Location, bool bHitRat);
+	void MulticastImpact(FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal, bool bHitRat);
 
 private:
 	void ApplyVisual();
+
+	/** Rastro luminoso atrás do projétil (cresce ao sair da arma). */
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Trail;
+	float TrailAge = 0.f;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Visual)
 	FRatProjectileVisual Visual;
@@ -86,12 +91,19 @@ class RATUCHO_API ARatImpactFX : public AActor
 public:
 	ARatImpactFX();
 	void Init(const FLinearColor& Color, float Size);
+	/** Vira uma faísca: voa com velocidade, cai com gravidade e encolhe. */
+	void MakeSpark(const FVector& InVelocity, float InLifetime);
 	virtual void Tick(float DeltaSeconds) override;
+
+	/** Clarão + faíscas num ponto (só visual, local). */
+	static void SpawnBurst(UWorld* World, const FVector& Location, const FVector& Normal, const FLinearColor& Color, float FlashSize, int32 NumSparks, float SparkSpeed);
 
 private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
+	bool bSpark = false;
+	FVector Velocity = FVector::ZeroVector;
 	float Age = 0.f;
 	float Lifetime = 0.25f;
 	float MaxSize = 0.6f;

@@ -389,6 +389,13 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		}
 		return;
 	}
+	if (AutoMoveMode == 9)
+	{
+		// Galeria de tiro: parado no centro, mirando ao longo da cozinha, atirando sem parar.
+		SetControlRotation(FRotator(-4.f, 90.f + 18.f * FMath::Sin(AutoMoveTime * 0.7f), 0.f));
+		Rat->GetWeapon()->SetTriggerHeld(true);
+		return;
+	}
 	if (AutoMoveMode == 7)
 	{
 		// Teste do queijo: teleporta até ele, pega e anda em círculo (alternando andar/correr).

@@ -474,6 +474,8 @@ void ARatuchoGameMode::OnRatKilled(ARatCharacter* Victim, AController* Killer)
 	AController* VictimController = Victim ? Victim->GetController() : nullptr;
 	ARatPlayerState* VictimPS = Victim ? Victim->GetPlayerState<ARatPlayerState>() : nullptr;
 	ARatPlayerState* KillerPS = (Killer && Killer != VictimController) ? Killer->GetPlayerState<ARatPlayerState>() : nullptr;
+	UE_LOG(LogRatucho, Display, TEXT("[Kill] %s eliminado por %s"), VictimPS ? *VictimPS->GetPlayerName() : TEXT("?"),
+		KillerPS ? *KillerPS->GetPlayerName() : TEXT("-"));
 
 	if (VictimPS)
 	{

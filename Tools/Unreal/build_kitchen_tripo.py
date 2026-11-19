@@ -81,7 +81,7 @@ PAINT_MIS = {}
 
 
 def ensure_paints():
-    parent = unreal.load_asset("/Game/Ratucho/Materials/Master/M_TripoPaint")
+    parent = unreal.load_asset("/Game/Ratucho/Materials/Master/M_TripoPaint2")
     kit_tex = unreal.load_asset("/Game/Ratucho/Assets/Textures/Tripo/T_KitchenKit_D")
     for k, c in PAINTS.items():
         name = "MI_KK_" + k; path = "/Game/Ratucho/Materials/Tripo/" + name
@@ -248,7 +248,8 @@ def build():
     for i, x in enumerate((wx0, (wx0 + wx1) / 2, wx1)):
         box("Window_Mullion_%d" % i, (x, RY + 20, (wz0 + wz1) / 2), (30, 50, wz1 - wz0), frame_m, folder="Room/Window", collision=False)
     box("Window_Transom", ((wx0 + wx1) / 2, RY + 20, (wz0 + wz1) / 2), (wx1 - wx0, 50, 26), frame_m, folder="Room/Window", collision=False)
-    box("Window_Sky", ((wx0 + wx1) / 2, RY + 900, (wz0 + wz1) / 2), (3000, 20, 2200), sky_m, folder="Room/Window", collision=False)
+    skyb = box("Window_Sky", ((wx0 + wx1) / 2, RY + 900, (wz0 + wz1) / 2), (3000, 20, 2200), sky_m, folder="Room/Window", collision=False)
+    skyb.static_mesh_component.set_cast_shadow(False)   # o sol passa por ele e entra pela janela
     for name, c, s in (("Baseboard_N", (RX - 6, 0, 40), (12, RY * 2, 80)), ("Baseboard_S", (-RX + 6, 0, 40), (12, RY * 2, 80)),
                        ("Baseboard_W", (0, -RY + 6, 40), (RX * 2, 12, 80)), ("Baseboard_E", (0, RY - 6, 40), (RX * 2, 12, 80))):
         box(name, c, s, base_m, collision=False)
@@ -322,7 +323,7 @@ def build():
     lamp = EAS.spawn_actor_from_class(unreal.SpotLight, unreal.Vector(-200, 0, RH - 60), unreal.Rotator(0, -90, 0))
     lamp.set_actor_label("CeilingLamp_Key"); lamp.set_folder_path("Lighting")
     lc = lamp.get_component_by_class(unreal.SpotLightComponent)
-    lc.set_mobility(unreal.ComponentMobility.MOVABLE); lc.set_editor_property("intensity", 160000.0)
+    lc.set_mobility(unreal.ComponentMobility.MOVABLE); lc.set_editor_property("intensity", 90000.0)
     lc.set_editor_property("attenuation_radius", 5200.0); lc.set_editor_property("outer_cone_angle", 72.0)
     lc.set_editor_property("inner_cone_angle", 38.0); lc.set_editor_property("light_color", rgb(255, 222, 180))
     lc.set_editor_property("cast_shadows", True); lc.set_editor_property("source_radius", 80.0)
@@ -332,18 +333,71 @@ def build():
     skc.set_mobility(unreal.ComponentMobility.MOVABLE); skc.set_editor_property("real_time_capture", False)
     skc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
     skc.set_editor_property("cubemap", unreal.load_asset("/Engine/EngineMaterials/DefaultCubemap.DefaultCubemap"))
-    skc.set_editor_property("intensity", 3.2); skc.set_editor_property("light_color", rgb(255, 232, 210))
+    # céu levemente frio: contrasta com as luzes quentes (sombras azuladas, luz dourada)
+    skc.set_editor_property("intensity", 1.6); skc.set_editor_property("light_color", rgb(205, 222, 255))
     for i, (x, y) in enumerate([(-1000, -700), (1000, -700), (-1000, 700), (1000, 700)]):
         pl = EAS.spawn_actor_from_class(unreal.PointLight, unreal.Vector(x, y, RH - 500), unreal.Rotator(0, 0, 0))
         pl.set_actor_label("WarmFill_%d" % i); pl.set_folder_path("Lighting")
         plc = pl.get_component_by_class(unreal.PointLightComponent)
-        plc.set_mobility(unreal.ComponentMobility.MOVABLE); plc.set_editor_property("intensity", 3000.0)
-        plc.set_editor_property("attenuation_radius", 2800.0); plc.set_editor_property("cast_shadows", False)
-        plc.set_editor_property("light_color", rgb(255, 210, 165))
+        plc.set_mobility(unreal.ComponentMobility.MOVABLE); plc.set_editor_property("intensity", 1800.0)
+        plc.set_editor_property("attenuation_radius", 2600.0); plc.set_editor_property("cast_shadows", False)
+        plc.set_editor_property("light_color", rgb(255, 224, 198))
+
+    # sol da tarde entrando pela janela: faixa de luz dourada no chão, com sombra dos caixilhos
+    sun = EAS.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, RY + 600, RH), unreal.Rotator(0, -38, -76))
+    sun.set_actor_label("SunThroughWindow"); sun.set_folder_path("Lighting")
+    suc = sun.get_component_by_class(unreal.DirectionalLightComponent)
+    suc.set_mobility(unreal.ComponentMobility.MOVABLE); suc.set_editor_property("intensity", 9.0)
+    suc.set_editor_property("light_color", rgb(255, 216, 172)); suc.set_editor_property("cast_shadows", True)
+    for k, v in (("dynamic_shadow_distance_movable_light", 6000.0), ("dynamic_shadow_cascades", 2),
+                 ("enable_light_shaft_bloom", True), ("bloom_scale", 0.25), ("bloom_threshold", 4.0)):
+        try:
+            suc.set_editor_property(k, v)
+        except Exception as e:
+            log("sol %s: %s" % (k, e))
+
+    # luz embaixo dos armários de parede (poças de luz quente nas bancadas)
+    for i, u in enumerate(upper):
+        ux, uy = (u[1][0] + RX) / 2, u[1][1]   # u = (nome, frente, yaw, largura, topo)
+        ul = EAS.spawn_actor_from_class(unreal.RectLight, unreal.Vector(ux, uy, 1135), unreal.Rotator(0, -90, 0))
+        ul.set_actor_label("UnderCabinet_%d" % i); ul.set_folder_path("Lighting")
+        ulc = ul.get_component_by_class(unreal.RectLightComponent)
+        ulc.set_mobility(unreal.ComponentMobility.MOVABLE); ulc.set_editor_property("intensity", 9000.0)
+        ulc.set_editor_property("attenuation_radius", 1300.0); ulc.set_editor_property("source_width", max(120.0, u[3] * 0.8))
+        ulc.set_editor_property("source_height", 120.0); ulc.set_editor_property("barn_door_angle", 70.0)
+        ulc.set_editor_property("light_color", rgb(255, 210, 160)); ulc.set_editor_property("cast_shadows", False)
+
+    # luminária pendente sobre a mesa (cúpula mostarda + lâmpada acesa)
+    shade_m = mat("MI_KK_Mustard") if EAL.does_asset_exist(INST + "MI_KK_Mustard") else frame_m
+    bulb_m = solid_mi("MI_LampBulb", (1.0, 0.82, 0.55), emissive=18.0, rough=0.3)
+    box("Pendant_Cord", (tbl[0], tbl[1], RH - 250), (6, 6, 500), frame_m, folder="Lighting", collision=False)
+    box("Pendant_Shade", (tbl[0], tbl[1], RH - 520), (220, 220, 60), shade_m, folder="Lighting", collision=False)
+    bulb = box("Pendant_Bulb", (tbl[0], tbl[1], RH - 565), (70, 70, 40), bulb_m, folder="Lighting", collision=False)
+    bulb.static_mesh_component.set_cast_shadow(False)
+    pend = EAS.spawn_actor_from_class(unreal.SpotLight, unreal.Vector(tbl[0], tbl[1], RH - 600), unreal.Rotator(0, -90, 0))
+    pend.set_actor_label("Pendant_Light"); pend.set_folder_path("Lighting")
+    pc = pend.get_component_by_class(unreal.SpotLightComponent)
+    pc.set_mobility(unreal.ComponentMobility.MOVABLE); pc.set_editor_property("intensity", 60000.0)
+    pc.set_editor_property("attenuation_radius", 2600.0); pc.set_editor_property("outer_cone_angle", 55.0)
+    pc.set_editor_property("inner_cone_angle", 25.0); pc.set_editor_property("light_color", rgb(255, 204, 150))
+    pc.set_editor_property("cast_shadows", True); pc.set_editor_property("source_radius", 30.0)
+
+    # névoa leve: dá profundidade e faz o raio de sol "existir" no ar
+    fog = EAS.spawn_actor_from_class(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+    fog.set_actor_label("KitchenHaze"); fog.set_folder_path("Lighting")
+    fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    for k, v in (("fog_density", 0.006), ("fog_height_falloff", 0.05),
+                 ("fog_inscattering_luminance", unreal.LinearColor(0.2, 0.22, 0.26, 1.0)),
+                 ("directional_inscattering_luminance", unreal.LinearColor(0.7, 0.56, 0.4, 1.0)),
+                 ("directional_inscattering_exponent", 8.0), ("start_distance", 300.0)):
+        try:
+            fc.set_editor_property(k, v)
+        except Exception as e:
+            log("névoa %s: %s" % (k, e))
     win = EAS.spawn_actor_from_class(unreal.RectLight, unreal.Vector((wx0 + wx1) / 2, RY - 40, (wz0 + wz1) / 2), unreal.Rotator(0, -32, -90))
     win.set_actor_label("WindowSunLight"); win.set_folder_path("Lighting")
     wc = win.get_component_by_class(unreal.RectLightComponent)
-    wc.set_mobility(unreal.ComponentMobility.MOVABLE); wc.set_editor_property("intensity", 40000.0)
+    wc.set_mobility(unreal.ComponentMobility.MOVABLE); wc.set_editor_property("intensity", 22000.0)
     wc.set_editor_property("attenuation_radius", 5000.0); wc.set_editor_property("source_width", wx1 - wx0)
     wc.set_editor_property("source_height", wz1 - wz0); wc.set_editor_property("barn_door_angle", 60.0)
     wc.set_editor_property("light_color", rgb(255, 240, 215)); wc.set_editor_property("cast_shadows", True)
@@ -354,10 +408,21 @@ def build():
     ppv = EAS.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 500), unreal.Rotator(0, 0, 0))
     ppv.set_actor_label("PostProcess_Global"); ppv.set_folder_path("Lighting"); ppv.set_editor_property("unbound", True)
     s = ppv.get_editor_property("settings")
-    for k, v in (("auto_exposure_bias", 1.0), ("bloom_intensity", 0.6), ("vignette_intensity", 0.4),
-                 ("ambient_occlusion_intensity", 0.75), ("ambient_occlusion_radius", 140.0)):
-        s.set_editor_property("override_" + k, True); s.set_editor_property(k, v)
-    s.set_editor_property("override_color_saturation", True); s.set_editor_property("color_saturation", unreal.Vector4(1.12, 1.12, 1.12, 1.0))
+    for k, v in (("auto_exposure_bias", 0.6), ("auto_exposure_speed_up", 2.0), ("auto_exposure_speed_down", 1.5),
+                 ("bloom_intensity", 0.75), ("bloom_threshold", 1.2), ("vignette_intensity", 0.45),
+                 ("ambient_occlusion_intensity", 0.9), ("ambient_occlusion_radius", 160.0),
+                 ("film_slope", 0.86), ("film_toe", 0.6), ("white_temp", 6200.0)):
+        try:
+            s.set_editor_property("override_" + k, True); s.set_editor_property(k, v)
+        except Exception as e:
+            log("ppv %s: %s" % (k, e))
+    # gradação de cor: mais saturado e com contraste; sombras levemente frias, altas luzes quentes
+    for k, v in (("color_saturation", (1.12, 1.12, 1.12, 1.0)), ("color_contrast", (1.1, 1.1, 1.1, 1.0)),
+                 ("color_gain_shadows", (0.94, 0.98, 1.08, 1.0)), ("color_gain_highlights", (1.02, 1.0, 0.97, 1.0))):
+        try:
+            s.set_editor_property("override_" + k, True); s.set_editor_property(k, unreal.Vector4(*v))
+        except Exception as e:
+            log("ppv %s: %s" % (k, e))
     ppv.set_editor_property("settings", s)
 
     try:   # reflexos prontos no mapa (senão aparece "REFLECTION CAPTURES NEED TO BE REBUILT")
