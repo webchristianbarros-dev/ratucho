@@ -1,5 +1,6 @@
 #include "UI/RatHUD.h"
 
+#include "AI/RatCat.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CanvasItem.h"
 #include "Characters/RatCharacter.h"
@@ -1047,6 +1048,22 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 			Circle(P + FVector2D(-2.f, -2.5f) * S(), 3.f * S(), FLinearColor(1.f, 0.6f, 0.55f, 0.7f), 10);
 		}
 	}
+	// gato: cabeça laranja com orelhas (sempre visível; pisca quando está caçando)
+	for (const ARatCat* Cat : TActorRange<ARatCat>(GetWorld()))
+	{
+		const FVector2D P = ToMap(Cat->GetActorLocation(), 14.f * S());
+		const float CR = 11.f * S();
+		const bool bHunt = Cat->IsHunting();
+		const float Blink = bHunt ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(GetWorld()->GetTimeSeconds() * 8.f)) : 1.f;
+		const FLinearColor Fur = FLinearColor(1.f, 0.5f, 0.1f) * Blink;
+		Circle(P + FVector2D(0.5f, 1.5f) * S(), CR + 2.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.45f), 20);
+		Triangle(P + FVector2D(-CR * 0.95f, -CR * 0.2f), P + FVector2D(-CR * 0.75f, -CR * 1.45f), P + FVector2D(-CR * 0.1f, -CR * 0.8f), Fur);
+		Triangle(P + FVector2D(CR * 0.95f, -CR * 0.2f), P + FVector2D(CR * 0.75f, -CR * 1.45f), P + FVector2D(CR * 0.1f, -CR * 0.8f), Fur);
+		Circle(P, CR, bHunt ? FLinearColor(0.85f, 0.15f, 0.1f) : FLinearColor(0.25f, 0.12f, 0.05f), 20);
+		Circle(P, CR - 2.f * S(), Fur, 20);
+		Circle(P + FVector2D(-3.5f, -1.f) * S(), 1.8f * S(), FLinearColor(0.1f, 0.15f, 0.05f), 8);
+		Circle(P + FVector2D(3.5f, -1.f) * S(), 1.8f * S(), FLinearColor(0.1f, 0.15f, 0.05f), 8);
+	}
 	// queijo amarelinho (bloco com furos)
 	if (GS->Cheese)
 	{
@@ -1378,7 +1395,20 @@ void ARatHUD::DrawObjectiveAndTip(const ARatuchoGameState* GS, ARatCharacter* Me
 	FLinearColor TipCl = TextCl;
 	const ACheese* Cheese = GS->Cheese;
 	const ARatCharacter* Carrier = Cheese ? Cheese->GetCarrier() : nullptr;
-	if (GS->Phase == ERatMatchPhase::Warmup)
+	const ARatCat* HuntingMe = nullptr;
+	for (const ARatCat* Cat : TActorRange<ARatCat>(GetWorld()))
+	{
+		if (Me && Cat->IsHunting() && Cat->GetPrey() == Me)
+		{
+			HuntingMe = Cat;
+		}
+	}
+	if (HuntingMe)
+	{
+		Tip = TEXT("O gato está atrás de você! Suba nos móveis!");
+		TipCl = FLinearColor(1.f, 0.45f, 0.35f);
+	}
+	else if (GS->Phase == ERatMatchPhase::Warmup)
 	{
 		Tip = TEXT("O queijo vai aparecer na cozinha. Fique pronto!");
 	}

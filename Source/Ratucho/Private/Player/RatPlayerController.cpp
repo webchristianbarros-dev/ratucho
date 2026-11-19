@@ -1,6 +1,8 @@
 #include "Player/RatPlayerController.h"
 
+#include "AI/RatCat.h"
 #include "Characters/RatCharacter.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Characters/RatMovementComponent.h"
 #include "Combat/RatWeaponComponent.h"
 #include "Engine/Engine.h"
@@ -390,6 +392,26 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			{
 				UE_LOG(LogRatucho, Display, TEXT("[Tunnel] fora de qualquer buraco em %s"), *Rat->GetActorLocation().ToCompactString());
 			}
+		}
+		return;
+	}
+	if (AutoMoveMode == 14)
+	{
+		// Câmera no gato: o rato fica escondido, voando alto atrás dele (fora do alcance), olhando para o gato.
+		for (ARatCat* Cat : TActorRange<ARatCat>(GetWorld()))
+		{
+			Rat->SetActorHiddenInGame(true);
+			Rat->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+			const FVector Back = -Cat->GetActorForwardVector().GetSafeNormal2D();
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, Back);
+			const FVector Want = Cat->GetActorLocation() + Back * 700.f + Side * 500.f + FVector(0.f, 0.f, 600.f);
+			if (HasAuthority())
+			{
+				Rat->SetActorLocation(FMath::VInterpTo(Rat->GetActorLocation(), Want, GetWorld()->GetDeltaSeconds(), 3.f), false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			if (Rat->CameraBoom) { Rat->CameraBoom->TargetArmLength = 300.f; Rat->CameraBoom->bDoCollisionTest = false; }
+			SetControlRotation((Cat->GetActorLocation() - Rat->GetActorLocation()).Rotation());
+			break;
 		}
 		return;
 	}

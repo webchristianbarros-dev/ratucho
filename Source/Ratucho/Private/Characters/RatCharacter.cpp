@@ -259,6 +259,19 @@ void ARatCharacter::FellOutOfWorld(const UDamageType& DmgType)
 	}
 }
 
+void ARatCharacter::KillByCat()
+{
+	if (!HasAuthority() || bIsDead || IsInvulnerable())
+	{
+		return;
+	}
+	const float Old = Health;
+	Health = 0.f;
+	OnRep_Health(Old);
+	bKilledByCat = true;
+	Die(nullptr);
+}
+
 void ARatCharacter::Die(AController* Killer)
 {
 	if (!HasAuthority() || bIsDead)

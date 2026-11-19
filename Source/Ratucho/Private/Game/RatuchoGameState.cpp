@@ -101,6 +101,17 @@ void ARatuchoGameState::MulticastKillFeed_Implementation(APlayerState* Killer, A
 	PushFeed(Text, Color);
 }
 
+void ARatuchoGameState::MulticastCatFeed_Implementation(APlayerState* Victim)
+{
+	if (IsLocal(Victim))
+	{
+		LocalKilledBy = TEXT("O gato");
+		LocalDeathTime = GetWorld()->GetTimeSeconds();
+	}
+	PushFeed(FString::Printf(TEXT("O gato pegou %s!"), *DescribeForLocal(Victim, false)),
+		IsLocal(Victim) ? FLinearColor(1.f, 0.4f, 0.35f) : FLinearColor(1.f, 0.62f, 0.25f));
+}
+
 void ARatuchoGameState::MulticastCheeseFeed_Implementation(ERatCheeseEvent Event, APlayerState* Who)
 {
 	const FLinearColor Yellow(1.f, 0.85f, 0.2f);

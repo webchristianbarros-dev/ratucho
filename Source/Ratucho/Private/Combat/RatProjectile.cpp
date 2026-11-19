@@ -1,5 +1,6 @@
 #include "Combat/RatProjectile.h"
 
+#include "AI/RatCat.h"
 #include "Characters/RatCharacter.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -212,6 +213,12 @@ void ARatProjectile::HandleStop(const FHitResult& Hit)
 	bool bHitRat = false;
 	AController* InstController = ShooterController.Get();
 	ARatCharacter* Direct = Cast<ARatCharacter>(Hit.GetActor());
+	if (ARatCat* Cat = Cast<ARatCat>(Hit.GetActor()))
+	{
+		// tiro no gato: não fere, mas assusta (muitos tiros = ele foge)
+		FPointDamageEvent Event(Damage, Hit, GetVelocity().GetSafeNormal(), nullptr);
+		Cat->TakeDamage(Damage, Event, InstController, this);
+	}
 	if (Direct)
 	{
 		FPointDamageEvent Event(Damage, Hit, GetVelocity().GetSafeNormal(), nullptr);

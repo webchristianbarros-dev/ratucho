@@ -58,6 +58,9 @@ public:
 
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 	virtual void FellOutOfWorld(const UDamageType& DmgType) override;
+	/** O gato pegou o rato: morre na hora (servidor). */
+	void KillByCat();
+	bool WasKilledByCat() const { return bKilledByCat; }
 
 	// --- Notificações (todas as máquinas) ------------------------------------
 	void OnCheeseCarryChanged(bool bCarrying);
@@ -142,6 +145,7 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Health) float Health = 100.f;
 	UPROPERTY(ReplicatedUsing = OnRep_IsDead) bool bIsDead = false;
+	bool bKilledByCat = false;
 	UPROPERTY(Replicated) double InvulnerableUntil = 0.0;
 
 	/** Último atacante válido (para crédito de eliminação). Só no servidor. */

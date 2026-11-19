@@ -94,6 +94,7 @@ private:
 	double LastMoveRequest = -100.0;
 	FVector WanderDest = FVector::ZeroVector;
 	double WanderUntil = 0.0;
+	double CatFleeUntil = 0.0;
 	FVector AimOffset = FVector::ZeroVector;
 
 	// Detecção de "preso"

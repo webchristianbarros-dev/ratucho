@@ -1,5 +1,6 @@
 #include "AI/RatBotController.h"
 
+#include "AI/RatCat.h"
 #include "Characters/RatCharacter.h"
 #include "Characters/RatMovementComponent.h"
 #include "Combat/RatWeaponComponent.h"
@@ -269,6 +270,22 @@ void ARatBotController::ExecuteGoal(ARatCharacter* Target)
 	const ARatuchoGameState* GS = GetWorld()->GetGameState<ARatuchoGameState>();
 	const ACheese* Cheese = GS ? GS->Cheese.Get() : nullptr;
 	const double Now = GetWorld()->GetTimeSeconds();
+
+	// Gato caçando por perto (ou atrás deste bot): larga tudo e foge dele.
+	for (const ARatCat* Cat : TActorRange<ARatCat>(GetWorld()))
+	{
+		const float D = FVector::Dist2D(Cat->GetActorLocation(), Self->GetActorLocation());
+		if ((Cat->IsHunting() && (Cat->GetPrey() == Self ? D < 2400.f : D < 900.f)) || D < 500.f)
+		{
+			if (Now > CatFleeUntil)
+			{
+				WanderDest = PickFleePoint(Cat->GetActorLocation());
+				CatFleeUntil = Now + 1.5;
+			}
+			MoveTowards(WanderDest, 100.f);
+			return;
+		}
+	}
 
 	switch (Goal)
 	{

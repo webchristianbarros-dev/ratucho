@@ -1,0 +1,756 @@
+#include "AI/RatCat.h"
+
+#include "Characters/RatCharacter.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Game/RatuchoGameState.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "Net/UnrealNetwork.h"
+#include "RatuchoLog.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr float CatRadius = 100.f;
+	constexpr float CatHalfHeight = 150.f;
+	constexpr float GridStep = 300.f;
+}
+
+ARatCat::ARatCat()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	SetReplicateMovement(true);
+	AutoPossessAI = EAutoPossessAI::Disabled;
+	AIControllerClass = nullptr;
+	SetNetCullDistanceSquared(FMath::Square(20000.f));
+
+	UCapsuleComponent* Cap = GetCapsuleComponent();
+	Cap->InitCapsuleSize(CatRadius, CatHalfHeight);
+	Cap->SetCollisionProfileName(TEXT("Pawn"));
+	Cap->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);   // os ratos não "empurram" o gato nem ficam presos nele
+	Cap->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	Cap->SetCanEverAffectNavigation(false);
+
+	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
+	Body->SetupAttachment(Cap);
+	Body->SetRelativeLocation(FVector(0.f, 0.f, -CatHalfHeight));
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Body->SetCanEverAffectNavigation(false);
+	if (USkeletalMeshComponent* SK = GetMesh())
+	{
+		SK->SetVisibility(false);
+		SK->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> MWalk(TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_Cat_Walk.SM_Cat_Walk"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> MStand(TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_Cat_Stand.SM_Cat_Stand"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> MPounce(TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_Cat_Pounce.SM_Cat_Pounce"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> MSit(TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_Cat_Sit.SM_Cat_Sit"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> MSleep(TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_Cat_Sleep.SM_Cat_Sleep"));
+	PoseMeshes = { MWalk.Object, MStand.Object, MPounce.Object, MSit.Object, MSleep.Object };
+	Body->SetStaticMesh(MWalk.Object);
+
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	Move->bRunPhysicsWithNoController = true;
+	Move->bOrientRotationToMovement = true;
+	Move->RotationRate = FRotator(0.f, 320.f, 0.f);
+	Move->MaxWalkSpeed = PatrolSpeed;
+	Move->MaxAcceleration = 1400.f;
+	Move->BrakingDecelerationWalking = 1600.f;
+	Move->MaxStepHeight = 30.f;      // não sobe em móveis
+	Move->SetWalkableFloorAngle(30.f);
+	Move->bCanWalkOffLedges = false;
+	bUseControllerRotationYaw = false;
+}
+
+void ARatCat::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(ARatCat, Pose);
+}
+
+void ARatCat::BeginPlay()
+{
+	Super::BeginPlay();
+	if (HasAuthority())
+	{
+		BuildGraph();
+		ResetForRound();
+	}
+	OnRep_Pose();
+}
+
+// ============================================================================ grafo do chão
+
+void ARatCat::BuildGraph()
+{
+	UWorld* World = GetWorld();
+	FBox Bounds(FVector(-3000.f, -2200.f, -100.f), FVector(3000.f, 2200.f, 2200.f));
+	for (ANavMeshBoundsVolume* V : TActorRange<ANavMeshBoundsVolume>(World))
+	{
+		Bounds = V->GetComponentsBoundingBox(true);
+		break;
+	}
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(RatCatGraph), false, this);
+	const int32 NX = FMath::FloorToInt(Bounds.GetSize().X / GridStep);
+	const int32 NY = FMath::FloorToInt(Bounds.GetSize().Y / GridStep);
+	// Em cada ponto da grade, desce atravessando todas as superfícies (teto, móveis, chão): guarda a mais baixa
+	// (o chão ali) e a que fica logo acima dela (o que cobre o chão naquele ponto).
+	TArray<float> LowZ, CoverZ;
+	LowZ.Init(MAX_flt, (NX + 1) * (NY + 1));
+	CoverZ.Init(MAX_flt, (NX + 1) * (NY + 1));
+	FloorZ = MAX_flt;
+	for (int32 i = 0; i <= NX; ++i)
+	{
+		for (int32 j = 0; j <= NY; ++j)
+		{
+			const float X = Bounds.Min.X + i * GridStep, Y = Bounds.Min.Y + j * GridStep;
+			float Top = Bounds.Max.Z + 200.f;
+			float Low = MAX_flt, Prev = MAX_flt;
+			for (int32 k = 0; k < 48 && Top > Bounds.Min.Z - 300.f; ++k)
+			{
+				FHitResult Hit;
+				if (!World->LineTraceSingleByChannel(Hit, FVector(X, Y, Top), FVector(X, Y, Bounds.Min.Z - 300.f), ECC_WorldStatic, Q))
+				{
+					break;
+				}
+				if (Hit.bStartPenetrating || Hit.ImpactNormal.Z < 0.7f)
+				{
+					Top = Hit.bStartPenetrating ? Top - 60.f : Hit.ImpactPoint.Z - 15.f; // dentro de algo sólido / parede: desce
+					continue;
+				}
+				Prev = Low;
+				Low = Hit.ImpactPoint.Z;
+				Top = Low - 15.f; // continua por baixo dessa superfície
+			}
+			LowZ[i * (NY + 1) + j] = Low;
+			CoverZ[i * (NY + 1) + j] = Prev;
+			if (Low != MAX_flt)
+			{
+				FloorZ = FMath::Min(FloorZ, Low);
+			}
+		}
+	}
+	if (FloorZ == MAX_flt)
+	{
+		FloorZ = 0.f;
+	}
+	// ponto livre = chão de verdade, nada baixo por cima (mesa, balcão) e a cápsula do gato cabe ali
+	TMap<int32, int32> GridToNode;
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(CatRadius + 20.f, CatHalfHeight);
+	for (int32 i = 0; i <= NX; ++i)
+	{
+		for (int32 j = 0; j <= NY; ++j)
+		{
+			const float Z = LowZ[i * (NY + 1) + j];
+			if (Z > FloorZ + 20.f || CoverZ[i * (NY + 1) + j] < FloorZ + 2.f * CatHalfHeight + 150.f)
+			{
+				continue;
+			}
+			const FVector P(Bounds.Min.X + i * GridStep, Bounds.Min.Y + j * GridStep, FloorZ + CatHalfHeight + 8.f);
+			if (World->OverlapBlockingTestByChannel(P, FQuat::Identity, ECC_WorldStatic, Shape, Q))
+			{
+				continue;
+			}
+			GridToNode.Add(i * (NY + 1) + j, Nodes.Num());
+			Nodes.Add({ P, {} });
+		}
+	}
+	for (const TPair<int32, int32>& G : GridToNode)
+	{
+		const int32 i = G.Key / (NY + 1), j = G.Key % (NY + 1);
+		for (int32 di = -1; di <= 1; ++di)
+		{
+			for (int32 dj = -1; dj <= 1; ++dj)
+			{
+				if ((di == 0 && dj == 0) || i + di < 0 || j + dj < 0 || i + di > NX || j + dj > NY)
+				{
+					continue;
+				}
+				if (const int32* Other = GridToNode.Find((i + di) * (NY + 1) + (j + dj)))
+				{
+					if (*Other > G.Value && ClearLine(Nodes[G.Value].P, Nodes[*Other].P))
+					{
+						Nodes[G.Value].Links.Add(*Other);
+						Nodes[*Other].Links.Add(G.Value);
+					}
+				}
+			}
+		}
+	}
+	// fica só com a maior região conectada (ilhas pequenas = cantinhos onde o gato ficaria preso)
+	TArray<int32> Comp;
+	Comp.Init(-1, Nodes.Num());
+	int32 Best = -1, BestSize = 0;
+	for (int32 s = 0, C = 0; s < Nodes.Num(); ++s)
+	{
+		if (Comp[s] >= 0)
+		{
+			continue;
+		}
+		TArray<int32> Stack = { s };
+		Comp[s] = C;
+		int32 Size = 0;
+		while (Stack.Num())
+		{
+			const int32 n = Stack.Pop();
+			++Size;
+			for (int32 l : Nodes[n].Links)
+			{
+				if (Comp[l] < 0) { Comp[l] = C; Stack.Add(l); }
+			}
+		}
+		if (Size > BestSize) { BestSize = Size; Best = C; }
+		++C;
+	}
+	TArray<FNode> Kept;
+	TArray<int32> Remap;
+	Remap.Init(-1, Nodes.Num());
+	for (int32 n = 0; n < Nodes.Num(); ++n)
+	{
+		if (Comp[n] == Best) { Remap[n] = Kept.Num(); Kept.Add({ Nodes[n].P, {} }); }
+	}
+	for (int32 n = 0; n < Nodes.Num(); ++n)
+	{
+		if (Remap[n] >= 0)
+		{
+			for (int32 l : Nodes[n].Links) { Kept[Remap[n]].Links.Add(Remap[l]); }
+		}
+	}
+	Nodes = MoveTemp(Kept);
+	UE_LOG(LogRatucho, Display, TEXT("[Cat] grafo do chão: %d pontos livres (chão z=%.0f)"), Nodes.Num(), FloorZ);
+}
+
+bool ARatCat::ClearLine(const FVector& A, const FVector& B) const
+{
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(RatCatLine), false, this);
+	const FVector Za(A.X, A.Y, FloorZ + CatHalfHeight + 12.f), Zb(B.X, B.Y, FloorZ + CatHalfHeight + 12.f);
+	return !GetWorld()->SweepTestByChannel(Za, Zb, FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeCapsule(CatRadius * 0.9f, CatHalfHeight * 0.85f), Q);
+}
+
+int32 ARatCat::NearestNode(const FVector& P) const
+{
+	int32 Best = INDEX_NONE;
+	float BestD = MAX_flt;
+	for (int32 n = 0; n < Nodes.Num(); ++n)
+	{
+		const float D = FVector::DistSquaredXY(Nodes[n].P, P);
+		if (D < BestD) { BestD = D; Best = n; }
+	}
+	return Best;
+}
+
+bool ARatCat::FindPath(int32 From, int32 To, TArray<FVector>& Out) const
+{
+	Out.Reset();
+	if (!Nodes.IsValidIndex(From) || !Nodes.IsValidIndex(To))
+	{
+		return false;
+	}
+	TArray<float> G; G.Init(MAX_flt, Nodes.Num());
+	TArray<int32> Prev; Prev.Init(-1, Nodes.Num());
+	TArray<bool> Closed; Closed.Init(false, Nodes.Num());
+	TArray<int32> Open = { From };
+	G[From] = 0.f;
+	while (Open.Num())
+	{
+		int32 BestI = 0;
+		float BestF = MAX_flt;
+		for (int32 k = 0; k < Open.Num(); ++k)
+		{
+			const float F = G[Open[k]] + FVector::DistXY(Nodes[Open[k]].P, Nodes[To].P);
+			if (F < BestF) { BestF = F; BestI = k; }
+		}
+		const int32 Cur = Open[BestI];
+		Open.RemoveAtSwap(BestI);
+		if (Cur == To)
+		{
+			for (int32 n = To; n != -1; n = Prev[n]) { Out.Insert(Nodes[n].P, 0); }
+			return true;
+		}
+		Closed[Cur] = true;
+		for (int32 L : Nodes[Cur].Links)
+		{
+			if (Closed[L]) { continue; }
+			const float NG = G[Cur] + FVector::DistXY(Nodes[Cur].P, Nodes[L].P);
+			if (NG < G[L])
+			{
+				G[L] = NG; Prev[L] = Cur;
+				Open.AddUnique(L);
+			}
+		}
+	}
+	return false;
+}
+
+void ARatCat::SetGoal(const FVector& Dest)
+{
+	Goal = Dest;
+	Path.Reset();
+	const FVector Loc = GetActorLocation();
+	if (ClearLine(Loc, Dest))
+	{
+		Path.Add(Dest);
+		return;
+	}
+	if (FindPath(NearestNode(Loc), NearestNode(Dest), Path))
+	{
+		if (Path.Num() > 1 && ClearLine(Loc, Path[1]))
+		{
+			Path.RemoveAt(0); // pula o primeiro ponto se já dá para cortar caminho
+		}
+		if (ClearLine(Path.Last(), Dest))
+		{
+			Path.Add(Dest);
+		}
+	}
+}
+
+void ARatCat::MoveAlong(float Speed, float Dt)
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	Move->MaxWalkSpeed = Speed;
+	const FVector Loc = GetActorLocation();
+	while (Path.Num() && FVector::DistXY(Path[0], Loc) < (Path.Num() == 1 ? 90.f : 170.f))
+	{
+		Path.RemoveAt(0);
+	}
+	if (Path.Num())
+	{
+		FVector Dir = Path[0] - Loc;
+		Dir.Z = 0.f;
+		AddMovementInput(Dir.GetSafeNormal());
+	}
+}
+
+// ============================================================================ percepção
+
+bool ARatCat::IsCatchable(const ARatCharacter* Rat) const
+{
+	if (!Rat || Rat->IsDead() || Rat->IsInvulnerable())
+	{
+		return false;
+	}
+	const float Feet = Rat->GetActorLocation().Z - Rat->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	return Feet - FloorZ < SafeHeight;
+}
+
+bool ARatCat::CanSee(const ARatCharacter* Rat, float Range) const
+{
+	const FVector Eye = GetActorLocation() + GetActorForwardVector() * (CatRadius + 80.f) + FVector(0.f, 0.f, CatHalfHeight * 0.6f);
+	const FVector To = Rat->GetActorLocation() - Eye;
+	const float Dist = To.Size();
+	if (Dist > Range)
+	{
+		return false;
+	}
+	if (Dist > HearingRange)
+	{
+		const float Cos = FVector::DotProduct(GetActorForwardVector(), To.GetSafeNormal2D());
+		if (Cos < FMath::Cos(FMath::DegreesToRadians(SightHalfAngle)))
+		{
+			return false;
+		}
+	}
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(RatCatSight), false, this);
+	Q.AddIgnoredActor(Rat);
+	return !GetWorld()->LineTraceTestByChannel(Eye, Rat->GetActorLocation(), ECC_Visibility, Q);
+}
+
+ARatCharacter* ARatCat::FindPrey() const
+{
+	const bool bAsleep = State == ERatCatState::Rest && Pose == ERatCatPose::Sleep;
+	ARatCharacter* Best = nullptr;
+	float BestScore = MAX_flt;
+	for (ARatCharacter* Rat : TActorRange<ARatCharacter>(GetWorld()))
+	{
+		if (!IsCatchable(Rat))
+		{
+			continue;
+		}
+		// alcançável pelo chão (não está enfiado num vão onde o gato não cabe)
+		const int32 N = NearestNode(Rat->GetActorLocation());
+		if (N == INDEX_NONE || FVector::DistXY(Nodes[N].P, Rat->GetActorLocation()) > 420.f)
+		{
+			continue;
+		}
+		const float Dist = FVector::Dist(Rat->GetActorLocation(), GetActorLocation());
+		const bool bCarrier = Rat->IsCarryingCheese();
+		if (bAsleep)
+		{
+			if (Dist > 380.f) { continue; } // dormindo: só acorda com rato muito perto
+		}
+		else if (!CanSee(Rat, bCarrier ? CarrierSightRange : SightRange))
+		{
+			continue;
+		}
+		const float Score = Dist - (bCarrier ? 900.f : 0.f);
+		if (Score < BestScore) { BestScore = Score; Best = Rat; }
+	}
+	return Best;
+}
+
+// ============================================================================ estados
+
+void ARatCat::SetState(ERatCatState NewState, float Duration)
+{
+	State = NewState;
+	StateUntil = GetWorld()->GetTimeSeconds() + Duration;
+	LastProgressLoc = GetActorLocation();
+	LastProgressTime = GetWorld()->GetTimeSeconds();
+	switch (NewState)
+	{
+	case ERatCatState::Patrol:
+	case ERatCatState::Chase:
+	case ERatCatState::Scared: SetPose(ERatCatPose::Walk); break;
+	case ERatCatState::Windup:
+	case ERatCatState::Lunge:  SetPose(ERatCatPose::Pounce); break;
+	case ERatCatState::Recover: SetPose(ERatCatPose::Stand); break;
+	default: break;
+	}
+	if (NewState == ERatCatState::Chase)
+	{
+		ChaseStarted = GetWorld()->GetTimeSeconds();
+		NextRepath = 0.0;
+	}
+	GetCharacterMovement()->MaxAcceleration = NewState == ERatCatState::Lunge ? 20000.f : 1400.f;
+}
+
+void ARatCat::SetPose(ERatCatPose NewPose)
+{
+	if (Pose != NewPose)
+	{
+		Pose = NewPose;
+		OnRep_Pose();
+	}
+}
+
+void ARatCat::OnRep_Pose()
+{
+	const int32 I = static_cast<int32>(Pose);
+	if (Body && PoseMeshes.IsValidIndex(I) && PoseMeshes[I])
+	{
+		Body->SetStaticMesh(PoseMeshes[I]);
+	}
+	if (Pose == ERatCatPose::Pounce)
+	{
+		VisualPounce = 1.f;
+	}
+}
+
+void ARatCat::MulticastPounce_Implementation()
+{
+	VisualPounce = 1.f;
+}
+
+void ARatCat::ResetForRound()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	Prey.Reset();
+	Path.Reset();
+	DamageTaken = 0.f;
+	// ponto livre longe de todos os ratos
+	int32 BestN = INDEX_NONE;
+	float BestD = -1.f;
+	for (int32 Try = 0; Try < 40 && Nodes.Num(); ++Try)
+	{
+		const int32 N = FMath::RandRange(0, Nodes.Num() - 1);
+		float Near = MAX_flt;
+		for (const ARatCharacter* Rat : TActorRange<ARatCharacter>(GetWorld()))
+		{
+			Near = FMath::Min(Near, FVector::DistXY(Rat->GetActorLocation(), Nodes[N].P));
+		}
+		if (Near > BestD) { BestD = Near; BestN = N; }
+	}
+	if (BestN != INDEX_NONE)
+	{
+		SetActorLocation(Nodes[BestN].P + FVector(0.f, 0.f, 4.f), false, nullptr, ETeleportType::TeleportPhysics);
+		SetActorRotation(FRotator(0.f, FMath::FRandRange(-180.f, 180.f), 0.f));
+	}
+	SetState(ERatCatState::Patrol);
+}
+
+float ARatCat::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+{
+	if (!HasAuthority() || DamageAmount <= 0.f)
+	{
+		return 0.f;
+	}
+	DamageTaken += DamageAmount;
+	ARatCharacter* Shooter = EventInstigator ? Cast<ARatCharacter>(EventInstigator->GetPawn()) : nullptr;
+	if (DamageTaken >= ScareDamage)
+	{
+		// assustado: foge para longe de quem atirou
+		DamageTaken = 0.f;
+		const FVector From = Shooter ? Shooter->GetActorLocation() : GetActorLocation() - GetActorForwardVector() * 500.f;
+		int32 BestN = INDEX_NONE;
+		float BestD = -1.f;
+		for (int32 Try = 0; Try < 24 && Nodes.Num(); ++Try)
+		{
+			const int32 N = FMath::RandRange(0, Nodes.Num() - 1);
+			const float D = FVector::DistXY(Nodes[N].P, From);
+			if (D > BestD) { BestD = D; BestN = N; }
+		}
+		if (BestN != INDEX_NONE) { SetGoal(Nodes[BestN].P); }
+		Prey.Reset();
+		SetState(ERatCatState::Scared, 4.f);
+		UE_LOG(LogRatucho, Display, TEXT("[Cat] assustado com os tiros, fugindo"));
+	}
+	else if (Shooter && State != ERatCatState::Scared && !IsHunting() && IsCatchable(Shooter))
+	{
+		// levou um tiro: vira e vai atrás de quem atirou
+		Prey = Shooter;
+		LastSeenPrey = Shooter->GetActorLocation();
+		LastSawPrey = GetWorld()->GetTimeSeconds();
+		SetState(ERatCatState::Chase);
+	}
+	return DamageAmount;
+}
+
+void ARatCat::CatchRats()
+{
+	const FVector Mouth = GetActorLocation() + GetActorForwardVector() * (CatRadius + 110.f) - FVector(0.f, 0.f, CatHalfHeight * 0.45f);
+	for (ARatCharacter* Rat : TActorRange<ARatCharacter>(GetWorld()))
+	{
+		if (IsCatchable(Rat) && FVector::Dist(Rat->GetActorLocation(), Mouth) < CatchRadius)
+		{
+			UE_LOG(LogRatucho, Display, TEXT("[Cat] pegou %s"), *Rat->GetDisplayName());
+			Rat->KillByCat();
+			Prey.Reset();
+			NextHuntAllowed = GetWorld()->GetTimeSeconds() + 6.0;
+			SetState(ERatCatState::Rest, FMath::FRandRange(4.f, 6.f)); // senta satisfeito por um tempo
+			SetPose(ERatCatPose::Sit);
+			return;
+		}
+	}
+}
+
+void ARatCat::Think(float Dt)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	const ARatuchoGameState* GS = GetWorld()->GetGameState<ARatuchoGameState>();
+	const bool bLive = GS && GS->Phase == ERatMatchPhase::InProgress;
+
+	// fim de rodada: senta e fica olhando
+	if (GS && GS->Phase == ERatMatchPhase::Ended)
+	{
+		if (State != ERatCatState::Rest)
+		{
+			SetState(ERatCatState::Rest, 9999.f);
+			SetPose(ERatCatPose::Sit);
+		}
+		return;
+	}
+
+	// percepção (não interrompe o bote nem a fuga)
+	if (bLive && Now >= NextHuntAllowed && (State == ERatCatState::Patrol || State == ERatCatState::Rest))
+	{
+		if (ARatCharacter* Found = FindPrey())
+		{
+			Prey = Found;
+			LastSeenPrey = Found->GetActorLocation();
+			LastSawPrey = Now;
+			SetState(ERatCatState::Chase);
+		}
+	}
+
+	switch (State)
+	{
+	case ERatCatState::Patrol:
+	{
+		// preso? escolhe outro destino
+		if (FVector::DistXY(GetActorLocation(), LastProgressLoc) > 120.f)
+		{
+			LastProgressLoc = GetActorLocation();
+			LastProgressTime = Now;
+		}
+		const bool bStuck = Now - LastProgressTime > 2.5;
+		if (Path.Num() == 0 || bStuck)
+		{
+			if (!bStuck && Nodes.Num() && FMath::FRand() < 0.35f)
+			{
+				// chegou: às vezes senta para vigiar, às vezes tira um cochilo
+				const bool bNap = FMath::FRand() < 0.2f;
+				SetState(ERatCatState::Rest, bNap ? FMath::FRandRange(10.f, 16.f) : FMath::FRandRange(5.f, 9.f));
+				SetPose(bNap ? ERatCatPose::Sleep : ERatCatPose::Sit);
+				break;
+			}
+			for (int32 Try = 0; Try < 12 && Nodes.Num(); ++Try)
+			{
+				const FVector P = Nodes[FMath::RandRange(0, Nodes.Num() - 1)].P;
+				if (FVector::DistXY(P, GetActorLocation()) > 1200.f)
+				{
+					SetGoal(P);
+					break;
+				}
+			}
+			LastProgressTime = Now;
+		}
+		MoveAlong(PatrolSpeed, Dt);
+		break;
+	}
+	case ERatCatState::Rest:
+		if (Now >= StateUntil)
+		{
+			SetState(ERatCatState::Patrol);
+		}
+		break;
+	case ERatCatState::Chase:
+	{
+		ARatCharacter* Rat = Prey.Get();
+		if (!bLive || !IsCatchable(Rat) || Now - ChaseStarted > 9.0)
+		{
+			// perdeu a presa (subiu num móvel, morreu, renasceu protegido) ou cansou
+			Prey.Reset();
+			Path.Reset();
+			const bool bTired = Now - ChaseStarted > 9.0;
+			NextHuntAllowed = Now + 4.0;
+			SetState(bTired ? ERatCatState::Rest : ERatCatState::Patrol, bTired ? 4.f : 0.f);
+			if (bTired) { SetPose(ERatCatPose::Sit); }
+			break;
+		}
+		if (CanSee(Rat, CarrierSightRange + 400.f))
+		{
+			LastSeenPrey = Rat->GetActorLocation();
+			LastSawPrey = Now;
+		}
+		else if (Now - LastSawPrey > 2.5)
+		{
+			Prey.Reset();
+			NextHuntAllowed = Now + 3.0;
+			SetState(ERatCatState::Patrol);
+			break;
+		}
+		if (Now >= NextRepath)
+		{
+			NextRepath = Now + 0.4;
+			SetGoal(LastSeenPrey);
+		}
+		MoveAlong(ChaseSpeed, Dt);
+		CatchRats(); // encostou na boca: pega
+		if (State == ERatCatState::Chase && FVector::DistXY(Rat->GetActorLocation(), GetActorLocation()) < PounceRange + CatRadius
+			&& Now - LastSawPrey < 0.2 && ClearLine(GetActorLocation(), Rat->GetActorLocation()))
+		{
+			SetState(ERatCatState::Windup, WindupTime);
+			MulticastPounce();
+		}
+		break;
+	}
+	case ERatCatState::Windup:
+	{
+		// agacha olhando para o rato (o aviso para quem estiver atento)
+		if (const ARatCharacter* Rat = Prey.Get())
+		{
+			const FRotator Want = (Rat->GetActorLocation() - GetActorLocation()).GetSafeNormal2D().Rotation();
+			SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0.f, Want.Yaw, 0.f), Dt, 10.f));
+		}
+		if (Now >= StateUntil)
+		{
+			FVector Aim = GetActorForwardVector();
+			if (const ARatCharacter* Rat = Prey.Get())
+			{
+				const FVector Lead = Rat->GetActorLocation() + Rat->GetVelocity() * 0.2f;
+				Aim = (Lead - GetActorLocation()).GetSafeNormal2D();
+			}
+			LungeDir = Aim.IsNearlyZero() ? GetActorForwardVector() : Aim;
+			SetActorRotation(LungeDir.Rotation());
+			SetState(ERatCatState::Lunge, LungeTime);
+		}
+		break;
+	}
+	case ERatCatState::Lunge:
+		GetCharacterMovement()->MaxWalkSpeed = LungeSpeed;
+		AddMovementInput(LungeDir);
+		CatchRats();
+		if (State == ERatCatState::Lunge && Now >= StateUntil)
+		{
+			// errou o bote: fica um instante parado e só volta a caçar depois
+			NextHuntAllowed = Now + 3.0;
+			Prey.Reset();
+			SetState(ERatCatState::Recover, 1.5f);
+		}
+		break;
+	case ERatCatState::Recover:
+		if (Now >= StateUntil)
+		{
+			SetState(ERatCatState::Patrol);
+		}
+		break;
+	case ERatCatState::Scared:
+		MoveAlong(ChaseSpeed, Dt);
+		if (Now >= StateUntil)
+		{
+			SetState(ERatCatState::Patrol);
+		}
+		break;
+	}
+}
+
+// ============================================================================ visual
+
+void ARatCat::UpdateVisual(float Dt)
+{
+	AnimTime += Dt;
+	VisualPounce = FMath::Max(0.f, VisualPounce - Dt * 1.8f);
+	const float Speed = GetVelocity().Size2D();
+	FVector Offset(0.f, 0.f, -CatHalfHeight);
+	FRotator Rot = FRotator::ZeroRotator;
+	FVector Scale(1.f);
+	switch (Pose)
+	{
+	case ERatCatPose::Walk:
+	{
+		// passo: sobe e desce e balança um pouco, no ritmo da velocidade
+		const float Freq = FMath::Clamp(Speed / 70.f, 1.5f, 11.f);
+		const float S = FMath::Sin(AnimTime * Freq);
+		const float Amt = FMath::Clamp(Speed / ChaseSpeed, 0.15f, 1.f);
+		Offset.Z += FMath::Abs(S) * 10.f * Amt;
+		Rot.Roll = S * 2.2f * Amt;
+		Rot.Pitch = FMath::Cos(AnimTime * Freq * 2.f) * 1.2f * Amt;
+		break;
+	}
+	case ERatCatPose::Sit:
+		Scale.Z = 1.f + 0.012f * FMath::Sin(AnimTime * 2.f);
+		break;
+	case ERatCatPose::Sleep:
+		Scale = FVector(1.f + 0.008f * FMath::Sin(AnimTime * 1.4f), 1.f + 0.02f * FMath::Sin(AnimTime * 1.4f), 1.f + 0.025f * FMath::Sin(AnimTime * 1.4f));
+		break;
+	case ERatCatPose::Pounce:
+	{
+		// agachado tremendo de vontade; no bote estica para a frente
+		const bool bLunging = Speed > ChaseSpeed * 1.2f;
+		if (bLunging)
+		{
+			Scale = FVector(1.12f, 0.95f, 0.92f);
+		}
+		else
+		{
+			Scale = FVector(0.98f, 1.02f, 0.9f + 0.02f * FMath::Sin(AnimTime * 40.f));
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	Body->SetRelativeLocation(Offset);
+	Body->SetRelativeRotation(Rot);
+	Body->SetRelativeScale3D(Scale);
+}
+
+void ARatCat::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (HasAuthority())
+	{
+		Think(DeltaSeconds);
+	}
+	UpdateVisual(DeltaSeconds);
+}

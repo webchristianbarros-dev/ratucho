@@ -1,6 +1,7 @@
 #include "Game/RatuchoGameMode.h"
 
 #include "AI/RatBotController.h"
+#include "AI/RatCat.h"
 #include "Characters/RatCharacter.h"
 #include "Characters/RatMovementComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -47,6 +48,7 @@ void ARatuchoGameMode::InitGame(const FString& MapName, const FString& Options, 
 	HostCharacter = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Char"), 0), 0, 2);
 	AutoRestartDelay = FMath::Max(0, UGameplayStatics::GetIntOption(Options, TEXT("AutoRestart"), 0));
 	bLogBots = UGameplayStatics::GetIntOption(Options, TEXT("BotLog"), 0) != 0;
+	bSpawnCat = UGameplayStatics::GetIntOption(Options, TEXT("Cat"), 1) != 0;
 	UE_LOG(LogRatucho, Display, TEXT("InitGame %s: Bots=%d (max %d) HostWeapon=%d"), *MapName, RequestedBots, MaxBots, static_cast<int32>(HostWeapon));
 }
 
@@ -90,6 +92,13 @@ void ARatuchoGameMode::StartPlay()
 		GS->PhaseEndServerTime = GS->GetServerWorldTimeSeconds() + WarmupDuration;
 	}
 	SpawnBots();
+	if (bSpawnCat)
+	{
+		// o gato nasce em qualquer lugar e se teleporta sozinho para um ponto livre do chão, longe dos ratos
+		FActorSpawnParameters CatParams;
+		CatParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cat = GetWorld()->SpawnActor<ARatCat>(ARatCat::StaticClass(), FVector(0.f, 0.f, 400.f), FRotator::ZeroRotator, CatParams);
+	}
 	GetWorldTimerManager().SetTimer(MatchTimer, this, &ARatuchoGameMode::TickMatch, 0.1f, true);
 }
 
@@ -256,6 +265,10 @@ void ARatuchoGameMode::RestartRound()
 		}
 	}
 
+	if (Cat)
+	{
+		Cat->ResetForRound();
+	}
 	GS->RoundNumber++;
 	GS->Phase = ERatMatchPhase::Warmup;
 	GS->PhaseEndServerTime = GS->GetServerWorldTimeSeconds() + WarmupDuration;
@@ -495,7 +508,14 @@ void ARatuchoGameMode::OnRatKilled(ARatCharacter* Victim, AController* Killer)
 	}
 	if (GS)
 	{
-		GS->MulticastKillFeed(KillerPS, VictimPS);
+		if (Victim && Victim->WasKilledByCat())
+		{
+			GS->MulticastCatFeed(VictimPS);
+		}
+		else
+		{
+			GS->MulticastKillFeed(KillerPS, VictimPS);
+		}
 	}
 
 	if (VictimController && GS && GS->Phase != ERatMatchPhase::Ended)

@@ -78,6 +78,9 @@ private:
 	float AutoRestartDelay = 0.f;
 	/** Teste: registra no log o estado dos bots a cada 5 s. URL ?BotLog=1 */
 	bool bLogBots = false;
+	/** ?Cat=0 desliga o gato (testes). */
+	bool bSpawnCat = true;
+	UPROPERTY(Transient) TObjectPtr<class ARatCat> Cat;
 	double LastBotLogTime = 0.0;
 	/** Pontos usados recentemente (evita dois ratos no mesmo ponto ao mesmo tempo). */
 	mutable TMap<TWeakObjectPtr<ARatSpawnPoint>, double> RecentSpawnUse;

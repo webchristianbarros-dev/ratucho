@@ -75,3 +75,16 @@ Percepção: visão de 38 m com cone de 150° e linha de visão, "audição" a 6
 | Offset (ombro direito, acima) | Y 45, Z 55 |
 | FOV | 85° |
 | Colisão do braço | sonda de 14 cm no canal Camera |
+
+## Gato (ARatCat, `Source/Ratucho/Private/AI/RatCat.cpp`)
+| Valor | Inicial | Observação |
+|---|---|---|
+| Patrulha | 300 cm/s | anda pelo chão livre (grafo medido no início da partida) |
+| Perseguição | 580 cm/s | rato andando (440) é alcançado; correndo (760) escapa |
+| Visão | 2200 cm (portador do queijo: 3600), 70° para cada lado | ouve a 700 cm; dormindo, só acorda com rato a 380 cm |
+| A salvo | 140 cm acima do chão | em cima de móveis o gato não alcança |
+| Bote | alcance 430 cm, agacha 0,6 s, avança 0,38 s a 1900 cm/s | boca pega num raio de 150 cm |
+| Depois de pegar | senta 4–6 s, só caça de novo após 6 s | errar o bote: 3 s sem caçar |
+| Desiste | 9 s de perseguição ou 2,5 s sem ver o rato | |
+| Susto | 120 de dano de tiros | foge por 4 s; tiro isolado faz ele ir atrás de quem atirou |
+| Teste | `?Cat=0` desliga o gato; `RatAutoMove 14` segue o gato com a câmera | ~6 pegas a cada 90 s com 6 ratos |

@@ -65,6 +65,10 @@ public:
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastKillFeed(APlayerState* Killer, APlayerState* Victim);
 
+	/** O gato pegou um rato. */
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastCatFeed(APlayerState* Victim);
+
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastCheeseFeed(ERatCheeseEvent Event, APlayerState* Who);
 
