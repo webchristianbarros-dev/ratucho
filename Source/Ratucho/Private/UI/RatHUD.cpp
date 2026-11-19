@@ -80,6 +80,11 @@ ARatHUD::ARatHUD()
 	TimerTex = UTimer.Object; CheesePlateTex = UPlate.Object; PlayersTex = UPlayers.Object; PinTex = UPin.Object;
 	CheeseTex = UCheese.Object; ArrowTex = UArrow.Object; MapFrameTex = UFrame.Object;
 	PortraitTex = { PPip.Object, PNeve.Object, PVovo.Object };
+	static ConstructorHelpers::FObjectFinder<UTexture2D> PHealth(TEXT("/Game/Ratucho/UI/Textures/T_P_HealthCard.T_P_HealthCard"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> PPlayers(TEXT("/Game/Ratucho/UI/Textures/T_P_Players.T_P_Players"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> PObjective(TEXT("/Game/Ratucho/UI/Textures/T_P_Objective.T_P_Objective"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> PTip(TEXT("/Game/Ratucho/UI/Textures/T_P_Tip.T_P_Tip"));
+	HealthCardTex = PHealth.Object; PlayersCardTex = PPlayers.Object; ObjectiveTex = PObjective.Object; TipTex = PTip.Object;
 }
 
 // ============================================================================
@@ -426,6 +431,7 @@ void ARatHUD::DrawHUD()
 	DrawWeapons(Me);
 	DrawMinimap(GS, Me);
 	DrawCrosshair(Me);
+	DrawObjectiveAndTip(GS, Me);
 	DrawFeed(GS);
 	DrawHints(GS, Me);
 	DrawDeathOverlay(GS, Me);
@@ -618,9 +624,16 @@ void ARatHUD::DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me)
 	// Canto superior direito: placa de jogadores do kit (cabecinhas de rato + luz verde)
 	const int32 Humans = GS->PlayerArray.FilterByPredicate([](const APlayerState* P) { return P && !P->IsABot(); }).Num();
 	const int32 Total = GS->PlayerArray.Num();
-	const float MW = 230.f * S(), MH = MW * 284.f / 768.f;
+	const float MW = 250.f * S(), MH = MW * 271.f / 768.f;
 	const float MX = Canvas->ClipX - MW - 12.f * S();
-	if (PlayersTex)
+	if (PlayersCardTex)
+	{
+		// placar novo: ícone de jogadores, contagem no meio, sinal de internet à direita
+		Tex(PlayersCardTex, MX, 6.f * S(), MW, MH);
+		Text(FString::Printf(TEXT("%d/%d"), Humans, Total), MX + MW * 0.5f, 6.f * S() + MH * 0.44f, FLinearColor(1.f, 0.95f, 0.82f), 1.0f, true, true);
+		Text(TEXT("JOGADORES"), MX + MW * 0.5f, 6.f * S() + MH * 0.7f, FLinearColor(1.f, 0.88f, 0.6f, 0.8f), 0.42f, true, true);
+	}
+	else if (PlayersTex)
 	{
 		Tex(PlayersTex, MX, 6.f * S(), MW, MH);
 		Text(FString::Printf(TEXT("%d/%d"), Humans, Total), MX + MW * 0.6f, 6.f * S() + MH * 0.5f, FLinearColor(1.f, 0.95f, 0.82f), 0.95f, true, true);
@@ -634,6 +647,37 @@ void ARatHUD::DrawStatusCard(ARatCharacter* Me)
 		return;
 	}
 	const ARatPlayerState* MyPS = Me->GetPlayerState<ARatPlayerState>();
+	if (HealthCardTex)
+	{
+		// Cartão do placar: retrato do nosso rato no círculo, coração e a vida na barra (posições em px da textura 1024x365)
+		const float W = 330.f * S(), H = W * 365.f / 1024.f;
+		const float X = 14.f * S(), Y = Canvas->ClipY - H - 14.f * S();
+		const float K = W / 1024.f;
+		Tex(HealthCardTex, X, Y, W, H);
+		UTexture2D* PT = MyPS ? PortraitTexture(MyPS->Character) : nullptr;
+		const float PR = 150.f * K;
+		Tex(PT, X + 240.f * K - PR, Y + 184.f * K - PR, PR * 2.f, PR * 2.f, Me->IsDead() ? FLinearColor(0.45f, 0.45f, 0.45f, 0.9f) : FLinearColor::White);
+		const float Frac = FMath::Clamp(Me->GetHealth() / FMath::Max(1.f, Me->GetMaxHealth()), 0.f, 1.f);
+		const float BX = X + 562.f * K, BY = Y + 167.f * K, BW = 346.f * K, BH = 53.f * K;
+		if (Frac > 0.01f)
+		{
+			const float FW = FMath::Max(BH, BW * Frac);
+			const FLinearColor HC = HealthColor(Frac);
+			RoundPanel(BX, BY, FW, BH, BH * 0.5f, HC * 0.75f);
+			RoundPanel(BX, BY, FW, BH * 0.8f, BH * 0.4f, HC);
+			RoundPanel(BX + BH * 0.35f, BY + BH * 0.14f, FMath::Max(0.f, FW - BH * 0.7f), BH * 0.24f, BH * 0.12f, FLinearColor(1.f, 1.f, 1.f, 0.4f)); // brilho
+		}
+		Text(FString::Printf(TEXT("%.0f"), Me->GetHealth()), BX + BW * 0.5f, BY + BH * 0.5f, HudColors::White, 0.72f, true, true);
+		const FString CharName = MyPS ? RatuchoDefaults::CharacterDisplayName(MyPS->Character).ToString() : FString(TEXT("Rato"));
+		Text(CharName, X + 440.f * K, Y + 84.f * K, HudColors::White, 0.82f, false, true);
+		if (Me->IsInvulnerable())
+		{
+			const FVector2D NS = Measure(CharName, 0.82f);
+			RoundPanel(X + 440.f * K + NS.X + 8.f * S(), Y + 84.f * K - 10.f * S(), 82.f * S(), 20.f * S(), 10.f * S(), FLinearColor(0.2f, 0.6f, 0.3f, 0.9f));
+			Text(TEXT("PROTEGIDO"), X + 440.f * K + NS.X + 49.f * S(), Y + 84.f * K, HudColors::White, 0.5f, true, true);
+		}
+		return;
+	}
 	const float CardW = 320.f * S(), CardH = 92.f * S();
 	const float CardX = 22.f * S(), CardY = Canvas->ClipY - CardH - 22.f * S();
 	Pill(CardX + 30.f * S(), CardY + 10.f * S(), CardW - 30.f * S(), CardH - 20.f * S(), HudColors::Card);
@@ -1198,7 +1242,7 @@ void ARatHUD::DrawFeed(const ARatuchoGameState* GS)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	const TArray<FRatFeedEntry>& Feed = GS->GetFeed();
-	float Y = 100.f * S();
+	float Y = (ObjectiveTex ? 290.f : 100.f) * S(); // abaixo das placas de objetivo e dica
 	const float X = Canvas->ClipX - 22.f * S();
 	int32 Shown = 0;
 	for (int32 i = Feed.Num() - 1; i >= 0 && Shown < 4; --i)
@@ -1217,6 +1261,148 @@ void ARatHUD::DrawFeed(const ARatuchoGameState* GS)
 		Y += TS.Y + 10.f * S();
 		++Shown;
 	}
+}
+
+FString ARatHUD::NearestLandmark(const FVector& P)
+{
+	if (!bLandmarksInit)
+	{
+		bLandmarksInit = true;
+		// móveis do chão da cozinha (SM_RZ_*) com o nome já contraído com a preposição: "perto da geladeira"
+		static const TMap<FString, FString> Names = {
+			{TEXT("Fridge"), TEXT("da geladeira")}, {TEXT("Stove"), TEXT("do fogão")}, {TEXT("SinkCounter"), TEXT("da pia")},
+			{TEXT("Island"), TEXT("da ilha")}, {TEXT("DiningSet"), TEXT("da mesa de jantar")}, {TEXT("Cart"), TEXT("do carrinho")},
+			{TEXT("Stool"), TEXT("das banquetas")}, {TEXT("StoolSmall"), TEXT("do banquinho")}, {TEXT("TrashCan"), TEXT("da lixeira")},
+			{TEXT("Crate"), TEXT("dos caixotes")}, {TEXT("BarrelCrate"), TEXT("do barril")}, {TEXT("Toaster"), TEXT("da torradeira")},
+			{TEXT("Blender"), TEXT("do liquidificador")}, {TEXT("Microwave"), TEXT("do micro-ondas")}, {TEXT("PlantPot"), TEXT("do vaso de planta")},
+			{TEXT("LowShelf"), TEXT("da estante")}, {TEXT("PaperBag"), TEXT("do saco de papel")}, {TEXT("PetBowl"), TEXT("da tigela do gato")},
+		};
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+		{
+			const UStaticMeshComponent* SMC = It->GetStaticMeshComponent();
+			const UStaticMesh* M = SMC ? SMC->GetStaticMesh() : nullptr;
+			if (!M)
+			{
+				continue;
+			}
+			FString N = M->GetName();
+			if (N.RemoveFromStart(TEXT("SM_RZ_")))
+			{
+				if (const FString* Ph = Names.Find(N))
+				{
+					Landmarks.Emplace(It->GetComponentsBoundingBox().GetCenter(), *Ph);
+				}
+			}
+		}
+	}
+	const FString* Best = nullptr;
+	float BestD = TNumericLimits<float>::Max();
+	for (const TPair<FVector, FString>& L : Landmarks)
+	{
+		const float D = FVector::DistSquaredXY(L.Key, P);
+		if (D < BestD)
+		{
+			BestD = D;
+			Best = &L.Value;
+		}
+	}
+	return Best ? *Best : FString();
+}
+
+void ARatHUD::DrawObjectiveAndTip(const ARatuchoGameState* GS, ARatCharacter* Me)
+{
+	if (!ObjectiveTex || !TipTex)
+	{
+		return;
+	}
+	const float W = 300.f * S();
+	const float X = Canvas->ClipX - W - 12.f * S();
+	const FLinearColor TextCl(1.f, 0.95f, 0.84f);
+
+	// texto em até duas linhas, quebrando no espaço mais perto do meio
+	auto Lines = [this](const FString& Str, float Scale, float MaxW, FString& A, FString& B)
+	{
+		A = Str; B.Reset();
+		if (Measure(Str, Scale).X <= MaxW)
+		{
+			return;
+		}
+		int32 Cut = INDEX_NONE;
+		for (int32 i = 0; i < Str.Len(); ++i)
+		{
+			if (Str[i] == TEXT(' ') && (Cut == INDEX_NONE || FMath::Abs(i - Str.Len() / 2) < FMath::Abs(Cut - Str.Len() / 2)))
+			{
+				Cut = i;
+			}
+		}
+		if (Cut != INDEX_NONE)
+		{
+			A = Str.Left(Cut); B = Str.Mid(Cut + 1);
+		}
+	};
+	auto Plate = [&](UTexture2D* T, float Y, float Aspect, float TextX0, const FString& Header, const FString& Body, const FLinearColor& BodyCl)
+	{
+		const float H = W * Aspect;
+		Tex(T, X, Y, W, H);
+		const float TX0 = X + W * TextX0, TX1 = X + W * 0.93f;
+		const float CXt = (TX0 + TX1) * 0.5f;
+		const float BodyScale = 0.6f;
+		FString L1, L2;
+		Lines(Body, BodyScale, TX1 - TX0, L1, L2);
+		const float MidY = Y + H * 0.5f;
+		if (Header.IsEmpty())
+		{
+			// sem título: as linhas ficam centradas na janela escura
+			Text(L1, CXt, L2.IsEmpty() ? MidY : MidY - 7.5f * S(), BodyCl, BodyScale, true, true);
+			if (!L2.IsEmpty()) { Text(L2, CXt, MidY + 7.5f * S(), BodyCl, BodyScale, true, true); }
+			return H;
+		}
+		Text(Header, CXt, MidY - (L2.IsEmpty() ? 9.f : 16.f) * S(), HudColors::Cheese, 0.48f, true, true);
+		if (L2.IsEmpty())
+		{
+			Text(L1, CXt, MidY + 7.f * S(), BodyCl, BodyScale, true, true);
+		}
+		else
+		{
+			Text(L1, CXt, MidY + 1.f * S(), BodyCl, BodyScale, true, true);
+			Text(L2, CXt, MidY + 15.f * S(), BodyCl, BodyScale, true, true);
+		}
+		return H;
+	};
+
+	float Y = 104.f * S();
+	Y += Plate(ObjectiveTex, Y, 262.f / 1024.f, 0.25f, TEXT("OBJETIVO"), TEXT("Termine a partida com o queijo para vencer"), TextCl) + 4.f * S();
+
+	// Dica: onde o queijo está (ou quem está com ele)
+	FString Tip;
+	FLinearColor TipCl = TextCl;
+	const ACheese* Cheese = GS->Cheese;
+	const ARatCharacter* Carrier = Cheese ? Cheese->GetCarrier() : nullptr;
+	if (GS->Phase == ERatMatchPhase::Warmup)
+	{
+		Tip = TEXT("O queijo vai aparecer na cozinha. Fique pronto!");
+	}
+	else if (!Cheese)
+	{
+		Tip = TEXT("Procure o brilho dourado do queijo pela cozinha.");
+	}
+	else if (Carrier && Carrier == Me)
+	{
+		Tip = TEXT("Fuja e se esconda: todos querem o seu queijo!");
+		TipCl = HudColors::Local;
+	}
+	else
+	{
+		const FString Near = NearestLandmark(Carrier ? Carrier->GetActorLocation() : Cheese->GetActorLocation());
+		const FString Where = Near.IsEmpty() ? FString(TEXT("na cozinha")) : FString::Printf(TEXT("perto %s"), *Near);
+		Tip = Carrier ? FString::Printf(TEXT("%s está com o queijo %s!"), *Carrier->GetDisplayName(), *Where)
+		              : FString::Printf(TEXT("O queijo está livre %s. Corra!"), *Where);
+		if (Carrier)
+		{
+			TipCl = FLinearColor(1.f, 0.62f, 0.55f);
+		}
+	}
+	Plate(TipTex, Y, 227.f / 1024.f, 0.2f, FString(), Tip, TipCl);
 }
 
 void ARatHUD::DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me)

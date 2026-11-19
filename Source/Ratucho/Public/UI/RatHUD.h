@@ -45,6 +45,10 @@ private:
 	void DrawDeathOverlay(const ARatuchoGameState* GS, ARatCharacter* Me);
 	void DrawEndScreen(const ARatuchoGameState* GS);
 	void DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me);
+	/** Placas do placar: objetivo da partida e dica de onde o queijo está. */
+	void DrawObjectiveAndTip(const ARatuchoGameState* GS, ARatCharacter* Me);
+	/** "da geladeira", "do fogão"... o móvel da cozinha mais perto do ponto (vazio se nenhum). */
+	FString NearestLandmark(const FVector& P);
 	void PlayPhaseSounds(const ARatuchoGameState* GS);
 
 	// Primitivas
@@ -89,6 +93,13 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> ArrowTex;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> MapFrameTex;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> PortraitTex;
+	// placar (UI_Kit_Placar)
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> HealthCardTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> PlayersCardTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> ObjectiveTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> TipTex;
+	TArray<TPair<FVector, FString>> Landmarks;
+	bool bLandmarksInit = false;
 
 	float UIScale = 1.f;
 	ERatMatchPhase LastPhase = ERatMatchPhase::Warmup;
