@@ -838,8 +838,8 @@ void ARatCharacter::Tick(float DeltaSeconds)
 			{
 				// puf! fumaça branca + estrelinhas amarelas no lugar do corpo (só visual, em cada máquina)
 				const FVector At = VisualRoot->GetComponentLocation() + FVector(0.f, 0.f, 30.f);
-				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(0.95f, 0.95f, 0.95f), 90.f, 14, 260.f);
-				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(1.f, 0.85f, 0.2f), 40.f, 10, 420.f);
+				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(0.95f, 0.95f, 0.95f), 1.4f, 14, 260.f);
+				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(1.f, 0.85f, 0.2f), 0.6f, 10, 420.f);
 			}
 			VisualRoot->SetRelativeLocation(Off);
 			VisualRoot->SetRelativeScale3D(Sc);
@@ -859,7 +859,7 @@ void ARatCharacter::Tick(float DeltaSeconds)
 				LastConfetti = CelebrateTime;
 				static const FLinearColor Colors[] = { FLinearColor(1.f, 0.82f, 0.15f), FLinearColor(1.f, 0.3f, 0.35f), FLinearColor(0.3f, 0.75f, 1.f), FLinearColor(0.45f, 1.f, 0.45f) };
 				const FVector At = GetActorLocation() + FVector(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), 160.f);
-				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, Colors[FMath::RandRange(0, 3)], 30.f, 16, 380.f);
+				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, Colors[FMath::RandRange(0, 3)], 0.5f, 16, 380.f);
 			}
 		}
 		else
