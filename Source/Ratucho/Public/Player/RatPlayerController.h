@@ -21,6 +21,7 @@ struct FRatInputActions
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Jump = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Sprint = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Fire = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Aim = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Interact = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> ThrowCheese = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Reload = nullptr;
@@ -105,6 +106,7 @@ private:
 	float AutoMoveLogTimer = 0.f;
 	bool bAutoPlaced = false;
 	double AutoStartTime = 0.0;
+	FVector AutoRunStart = FVector::ZeroVector;
 	/** Câmera local da comemoração do vencedor (fim de rodada). */
 	UPROPERTY(Transient) TObjectPtr<class ACameraActor> WinnerCam;
 	float WinnerCamAngle = 0.f;

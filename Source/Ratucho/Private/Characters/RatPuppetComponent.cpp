@@ -131,7 +131,7 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 		const float G = FMath::Sin(Phase);
 		// corpo deitado na horizontal (galope de roedor), quadril mais baixo para as patas da frente tocarem o chão
 		Rot("pelvis", Lean(84.f * Q));
-		Move3("root", FVector(0.f, 0.f, -17.f * Q + 3.f * FMath::Abs(G) * Run));
+		Move3("root", FVector(0.f, 0.f, RunRootOffset * Q + 3.f * FMath::Abs(G) * Run));   // ajustado aos ratos RATAZANA (não afunda no chão)
 		Rot("spine", Lean((4.f + 9.f * G) * Run));
 		Rot("chest", Lean(-6.f * Q));
 		Rot("head", Lean(-74.f * Q + 6.f * G * Run));

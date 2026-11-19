@@ -427,7 +427,7 @@ void ARatHUD::DrawHUD()
 	DrawNameplates(GS, Me);
 	DrawCheeseMarker(GS, Me);
 	// Tab: o ranking abre à esquerda (lista completa com eliminações), sem cobrir o centro da tela
-	DrawLogoAndPlayers(GS, Me, PC->IsScoreboardHeld());
+	DrawLogoAndPlayers(GS, Me, PC->IsScoreboardHeld());   // ranking lateral só com Tab segurado
 	DrawTimerAndCheese(GS, Me);
 	DrawStatusCard(Me);
 	DrawWeapons(Me);
@@ -481,13 +481,15 @@ void ARatHUD::DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me,
 	const APlayerState* LocalPS = PlayerOwner ? PlayerOwner->PlayerState : nullptr;
 	const ARatPlayerState* Carrier = GS->GetCheeseCarrierState();
 	TArray<int32> Rows;
+	if (!bExpanded)
+	{
+		return; // sem Tab: só o logo; o ranking aparece ao segurar Tab
+	}
 	for (int32 i = 0; i < Ranking.Num(); ++i)
 	{
-		if (bExpanded || i < 4 || Ranking[i] == LocalPS)
-		{
-			Rows.Add(i);
-		}
+		Rows.Add(i);
 	}
+	bExpanded = false; // formato compacto (nome, posição; a sua vida) — o formato largo antigo deixa de existir
 	const float RowH = 50.f * S();
 	const float W = (bExpanded ? 300.f : 236.f) * S();
 	float Y = 90.f * S();
@@ -1076,8 +1078,40 @@ void ARatHUD::DrawCrosshair(ARatCharacter* Me)
 	}
 	const float CX = Canvas->ClipX * 0.5f;
 	const float CY = Canvas->ClipY * 0.5f;
-	Ring(FVector2D(CX, CY), 9.f * S(), 2.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.85f), 20);
-	Circle(FVector2D(CX, CY), 2.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.95f), 8);
+	const bool bScope = Me->IsAiming() && Me->GetWeapon() && Me->GetWeapon()->GetWeaponType() == ERatWeaponType::Rifle;
+	if (bScope)
+	{
+		// luneta do rifle: tudo escuro fora do círculo, retícula fina e marcas de distância
+		const float R = Canvas->ClipY * 0.42f;
+		const int32 Seg = 64;
+		for (int32 i = 0; i < Seg; ++i)
+		{
+			// anel grosso escuro em volta do círculo + cantos da tela
+			const float A0 = 2.f * PI * i / Seg, A1 = 2.f * PI * (i + 1) / Seg;
+			const float Far = Canvas->ClipX;
+			const FVector2D P0(CX + FMath::Cos(A0) * R, CY + FMath::Sin(A0) * R), P1(CX + FMath::Cos(A1) * R, CY + FMath::Sin(A1) * R);
+			const FVector2D Q0(CX + FMath::Cos(A0) * Far, CY + FMath::Sin(A0) * Far), Q1(CX + FMath::Cos(A1) * Far, CY + FMath::Sin(A1) * Far);
+			Triangle(P0, Q0, Q1, FLinearColor(0.01f, 0.01f, 0.01f, 1.f));
+			Triangle(P0, Q1, P1, FLinearColor(0.01f, 0.01f, 0.01f, 1.f));
+		}
+		Ring(FVector2D(CX, CY), R, 6.f * S(), FLinearColor(0.08f, 0.06f, 0.04f, 1.f), 96);
+		const FLinearColor Ret(0.05f, 0.05f, 0.05f, 0.9f);
+		DrawLine(CX - R, CY, CX - 10.f * S(), CY, Ret, 2.f);
+		DrawLine(CX + 10.f * S(), CY, CX + R, CY, Ret, 2.f);
+		DrawLine(CX, CY - R, CX, CY - 10.f * S(), Ret, 2.f);
+		DrawLine(CX, CY + 10.f * S(), CX, CY + R, Ret, 2.f);
+		for (int32 k = 1; k <= 4; ++k)
+		{
+			DrawLine(CX - 6.f * S(), CY + k * 26.f * S(), CX + 6.f * S(), CY + k * 26.f * S(), Ret, 1.5f);
+		}
+		Circle(FVector2D(CX, CY), 2.5f * S(), FLinearColor(1.f, 0.2f, 0.15f, 1.f), 10);
+	}
+	else
+	{
+		const float Grow = Me->IsAiming() ? 0.7f : 1.f;
+		Ring(FVector2D(CX, CY), 9.f * S() * Grow, 2.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.85f), 20);
+		Circle(FVector2D(CX, CY), 2.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.95f), 8);
+	}
 
 	const ARatPlayerController* PC = Cast<ARatPlayerController>(PlayerOwner);
 	const double Since = GetWorld()->GetTimeSeconds() - PC->GetLastHitConfirmTime();

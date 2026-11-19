@@ -125,6 +125,7 @@ void ARatCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(ARatCharacter, bIsDead);
 	DOREPLIFETIME(ARatCharacter, InvulnerableUntil);
 	DOREPLIFETIME(ARatCharacter, DrivenVehicle);
+	DOREPLIFETIME(ARatCharacter, bAiming);
 }
 
 void ARatCharacter::BeginPlay()
@@ -698,6 +699,11 @@ void ARatCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 	EIC->BindAction(A.Sprint, ETriggerEvent::Completed, this, &ARatCharacter::Input_SprintCompleted);
 	EIC->BindAction(A.Fire, ETriggerEvent::Started, this, &ARatCharacter::Input_FireStarted);
 	EIC->BindAction(A.Fire, ETriggerEvent::Completed, this, &ARatCharacter::Input_FireCompleted);
+	if (A.Aim)
+	{
+		EIC->BindAction(A.Aim, ETriggerEvent::Started, this, &ARatCharacter::Input_AimStarted);
+		EIC->BindAction(A.Aim, ETriggerEvent::Completed, this, &ARatCharacter::Input_AimCompleted);
+	}
 	EIC->BindAction(A.Interact, ETriggerEvent::Started, this, &ARatCharacter::Input_Interact);
 	EIC->BindAction(A.ThrowCheese, ETriggerEvent::Started, this, &ARatCharacter::Input_ThrowCheese);
 	EIC->BindAction(A.Reload, ETriggerEvent::Started, this, &ARatCharacter::Input_Reload);
@@ -727,7 +733,9 @@ void ARatCharacter::Input_Move(const FInputActionValue& Value)
 
 void ARatCharacter::Input_Look(const FInputActionValue& Value)
 {
-	const FVector2D V = Value.Get<FVector2D>() * LookSensitivity;
+	// mirando: bem mais devagar (luneta do rifle ainda mais) para acertar com calma
+	const float AimSlow = FMath::Lerp(1.f, (Weapon && Weapon->GetWeaponType() == ERatWeaponType::Rifle) ? 0.3f : 0.6f, AimBlend);
+	const FVector2D V = Value.Get<FVector2D>() * LookSensitivity * AimSlow;
 	AddControllerYawInput(V.X);
 	AddControllerPitchInput(V.Y);
 }
@@ -735,6 +743,9 @@ void ARatCharacter::Input_Look(const FInputActionValue& Value)
 void ARatCharacter::Input_SprintStarted(const FInputActionValue&)   { if (DrivenVehicle) { ServerVehicleBoost(true); return; } if (RatMovement) { RatMovement->SetSprinting(true); } }
 void ARatCharacter::Input_SprintCompleted(const FInputActionValue&) { if (DrivenVehicle) { ServerVehicleBoost(false); return; } if (RatMovement) { RatMovement->SetSprinting(false); } }
 void ARatCharacter::Input_MoveCompleted(const FInputActionValue&)   { if (DrivenVehicle) { SendDriveInput(FVector2D::ZeroVector); } }
+void ARatCharacter::Input_AimStarted(const FInputActionValue&)      { if (!bIsDead && !DrivenVehicle) { bAiming = true; ServerSetAiming(true); } }
+void ARatCharacter::Input_AimCompleted(const FInputActionValue&)    { bAiming = false; ServerSetAiming(false); }
+void ARatCharacter::ServerSetAiming_Implementation(bool bOn)       { bAiming = bOn && !bIsDead; }
 void ARatCharacter::Input_JumpStarted(const FInputActionValue&)     { if (DrivenVehicle) { ServerVehicleDrift(true); return; } if (!bIsDead) { Jump(); } }
 void ARatCharacter::Input_JumpCompleted(const FInputActionValue&)   { if (DrivenVehicle) { ServerVehicleDrift(false); return; } StopJumping(); }
 void ARatCharacter::Input_FireStarted(const FInputActionValue&)     { if (Weapon) { Weapon->SetTriggerHeld(true); } }
@@ -806,6 +817,17 @@ void ARatCharacter::Tick(float DeltaSeconds)
 
 	VisualScale = FMath::VInterpTo(VisualScale, FVector::OneVector, DeltaSeconds, 10.f);
 
+	// Mira (local): aproxima a câmera e fecha o campo de visão; o rifle vira luneta (zoom forte)
+	if (IsLocallyControlled() && FollowCamera && CameraBoom && !DrivenVehicle)
+	{
+		const bool bAim = bAiming && !bIsDead;
+		AimBlend = FMath::FInterpTo(AimBlend, bAim ? 1.f : 0.f, DeltaSeconds, 12.f);
+		const bool bScope = Weapon && Weapon->GetWeaponType() == ERatWeaponType::Rifle;
+		FollowCamera->SetFieldOfView(FMath::Lerp(DefaultFOV, bScope ? 22.f : 62.f, AimBlend));
+		CameraBoom->TargetArmLength = FMath::Lerp(DefaultArm, bScope ? 90.f : 140.f, AimBlend);
+		if (bAim && !bCombatFacing) { SetCombatFacing(true); }
+	}
+
 	if (VisualRoot)
 	{
 		FRotator Target(0.f, 0.f, 0.f);
@@ -849,7 +871,7 @@ void ARatCharacter::Tick(float DeltaSeconds)
 			{
 				// puf! fumaça branca + estrelinhas amarelas no lugar do corpo (só visual, em cada máquina)
 				const FVector At = VisualRoot->GetComponentLocation() + FVector(0.f, 0.f, 30.f);
-				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(0.95f, 0.95f, 0.95f), 1.4f, 14, 260.f);
+				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(0.95f, 0.95f, 0.95f), 0.45f, 14, 260.f);
 				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(1.f, 0.85f, 0.2f), 0.6f, 10, 420.f);
 			}
 			VisualRoot->SetRelativeLocation(Off);

@@ -54,6 +54,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float WalkCycleLength = 13.f;  // cm por radiano de fase (bípede: passinhos rápidos)
 	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float RunCycleLength = 26.f;   // cm por radiano de fase (galope ~5 saltos/s)
 	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float GaitBlendSpeed = 7.f;
+	/** Altura do esqueleto na corrida de quatro patas (cm). Ratos RATAZANA: 0 (o antigo descia 17 e afundava no chão). */
+	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float RunRootOffset = 0.f;
 
 private:
 	bool EnsureInit();

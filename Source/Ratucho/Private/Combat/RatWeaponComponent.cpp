@@ -142,12 +142,12 @@ FVector URatWeaponComponent::GetMuzzleLocation() const
 	return Fixed;
 }
 
-FVector URatWeaponComponent::ComputeLocalAimDirection() const
+FVector URatWeaponComponent::ComputeLocalAimTarget() const
 {
 	const ARatCharacter* Rat = GetRat();
 	if (!Rat || !Rat->FollowCamera)
 	{
-		return FVector::ForwardVector;
+		return GetMuzzleLocation() + Rat->GetActorForwardVector() * 1000.f;
 	}
 	// Mira onde a câmera aponta: traça do centro da tela e mira o ponto atingido.
 	const FVector CamLoc = Rat->FollowCamera->GetComponentLocation();
@@ -163,13 +163,27 @@ FVector URatWeaponComponent::ComputeLocalAimDirection() const
 	{
 		Target = Hit.ImpactPoint;
 	}
-	FVector Dir = (Target - GetMuzzleLocation()).GetSafeNormal();
-	// Compensa a gravidade do projétil levemente para alvos distantes.
-	const float Dist = FVector::Dist(Target, GetMuzzleLocation());
-	const float Time = Dist / FMath::Max(1.f, GetStats().ProjectileSpeed);
-	const float Drop = 0.5f * 980.f * GetStats().ProjectileGravityScale * Time * Time;
-	Dir = ((Target + FVector(0.f, 0.f, Drop)) - GetMuzzleLocation()).GetSafeNormal();
-	return Dir;
+	return Target;
+}
+
+FVector URatWeaponComponent::BallisticDirection(const FVector& From, const FVector& Target) const
+{
+	const FRatWeaponStats& S = GetStats();
+	const FVector D = Target - From;
+	const float G = 980.f * S.ProjectileGravityScale;
+	const float V = FMath::Max(1.f, S.ProjectileSpeed);
+	const float X = D.Size2D();
+	if (G < 1.f || X < 1.f)
+	{
+		return D.GetSafeNormal();
+	}
+	// arco baixo que passa exatamente pelo alvo: tan(a) = (v² - sqrt(v⁴ - g(gx² + 2yv²))) / (gx)
+	const float Y = D.Z;
+	const float V2 = V * V;
+	const float Disc = V2 * V2 - G * (G * X * X + 2.f * Y * V2);
+	const float Ang = Disc >= 0.f ? FMath::Atan((V2 - FMath::Sqrt(Disc)) / (G * X)) : FMath::DegreesToRadians(45.f);
+	const FVector H = FVector(D.X, D.Y, 0.f).GetSafeNormal();
+	return (H * FMath::Cos(Ang) + FVector::UpVector * FMath::Sin(Ang)).GetSafeNormal();
 }
 
 bool URatWeaponComponent::CanFireNow(double Now) const
@@ -227,28 +241,37 @@ void URatWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 	LastLocalFireTime = Now;
 	Rat->NotifyLocalFired();
-	ServerFire(ComputeLocalAimDirection());
+	ServerFire(ComputeLocalAimTarget());
 }
 
-void URatWeaponComponent::ServerFire_Implementation(FVector_NetQuantizeNormal AimDirection)
+void URatWeaponComponent::ServerFire_Implementation(FVector_NetQuantize10 AimTarget)
 {
 	ARatCharacter* Rat = GetRat();
 	if (!Rat)
 	{
 		return;
 	}
-	// Direção plausível: perto da rotação de controle que o servidor conhece.
+	// Alvo plausível: à frente de onde o rato está olhando (visto do servidor) e dentro do alcance.
+	const FVector Eye = Rat->GetActorLocation() + FVector(0.f, 0.f, 40.f);
 	const FVector ControlDir = Rat->GetBaseAimRotation().Vector();
-	const float CosLimit = FMath::Cos(FMath::DegreesToRadians(MaxAimDeviationDegrees));
-	FVector Dir = FVector(AimDirection).GetSafeNormal();
-	if (Dir.IsNearlyZero() || FVector::DotProduct(Dir, ControlDir) < CosLimit)
+	FVector Target = AimTarget;
+	const FVector ToT = Target - Eye;
+	const bool bBad = ToT.Size() > GetStats().MaxRange * 1.3f
+		|| (ToT.Size() > 150.f && FVector::DotProduct(ToT.GetSafeNormal(), ControlDir) < FMath::Cos(FMath::DegreesToRadians(MaxAimDeviationDegrees + 15.f)));
+	if (bBad)
 	{
-		Dir = ControlDir; // rejeita a direção suspeita e usa a do servidor
+		Target = Eye + ControlDir * GetStats().MaxRange; // rejeita o pedido suspeito e mira para onde o servidor vê
 	}
-	FireFromServer(Dir);
+	FireAtTarget(Target);
 }
 
 bool URatWeaponComponent::FireFromServer(const FVector& AimDirection)
+{
+	// bots: mira numa direção -> vira um ponto à frente
+	return FireAtTarget(GetMuzzleLocation() + AimDirection.GetSafeNormal() * GetStats().MaxRange);
+}
+
+bool URatWeaponComponent::FireAtTarget(const FVector& AimTarget)
 {
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -260,7 +283,7 @@ bool URatWeaponComponent::FireFromServer(const FVector& AimDirection)
 		return false;
 	}
 	LastServerFireTime = Now;
-	PendingBurstDirection = AimDirection.GetSafeNormal();
+	PendingBurstTarget = AimTarget;
 	PendingBurstShots = GetStats().ShotsPerTrigger;
 	FireBurstShot();
 	return true;
@@ -279,13 +302,8 @@ void URatWeaponComponent::FireBurstShot()
 		return;
 	}
 
-	// Rajadas acompanham a mira atual (para jogadores, a rotação de controle do servidor).
-	FVector Dir = PendingBurstDirection;
-	if (PendingBurstShots < GetStats().ShotsPerTrigger && !Rat->IsBotControlled())
-	{
-		Dir = Rat->GetBaseAimRotation().Vector();
-	}
-	SpawnProjectile(Dir);
+	// todos os tiros da rajada vão para o mesmo ponto da mira
+	SpawnProjectile(PendingBurstTarget);
 	--Ammo;
 	--PendingBurstShots;
 
@@ -303,7 +321,7 @@ void URatWeaponComponent::FireBurstShot()
 	}
 }
 
-void URatWeaponComponent::SpawnProjectile(const FVector& AimDirection)
+void URatWeaponComponent::SpawnProjectile(const FVector& AimTarget)
 {
 	ARatCharacter* Rat = GetRat();
 	if (!Rat || !ProjectileClass)
@@ -311,8 +329,10 @@ void URatWeaponComponent::SpawnProjectile(const FVector& AimDirection)
 		return;
 	}
 	const FRatWeaponStats& S = GetStats();
-	const FVector Dir = FMath::VRandCone(AimDirection, FMath::DegreesToRadians(S.SpreadDegrees));
 	const FVector Muzzle = GetMuzzleLocation();
+	// mirando (botão direito): espalha bem menos; o rifle mirando é perfeito
+	const float SpreadMul = Rat->IsAiming() ? (WeaponType == ERatWeaponType::Rifle ? 0.f : 0.5f) : 1.f;
+	const FVector Dir = FMath::VRandCone(BallisticDirection(Muzzle, AimTarget), FMath::DegreesToRadians(S.SpreadDegrees * SpreadMul));
 	UE_LOG(LogRatucho, Verbose, TEXT("[Fire] %s rat=%s muzzle=%s dir=%s aimYaw=%.0f"), *Rat->GetName(),
 		*Rat->GetActorLocation().ToCompactString(), *Muzzle.ToCompactString(), *Dir.ToCompactString(), Rat->GetBaseAimRotation().Yaw);
 

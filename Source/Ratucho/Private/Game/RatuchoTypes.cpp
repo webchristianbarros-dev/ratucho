@@ -15,7 +15,7 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		S.ProjectileSpeed = 9000.f;
 		S.ProjectileGravityScale = 0.02f;
 		S.MaxRange = 7000.f;
-		S.SpreadDegrees = 0.15f;
+		S.SpreadDegrees = 1.2f;            // sem mirar (botão direito) é impreciso; mirando, perfeito
 		S.FireInterval = 1.15f;
 		S.MagazineSize = 4;
 		S.ReloadTime = 2.2f;
@@ -33,7 +33,7 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		S.ProjectileSpeed = 2700.f;
 		S.ProjectileGravityScale = 0.75f;
 		S.MaxRange = 3800.f;
-		S.SpreadDegrees = 0.6f;
+		S.SpreadDegrees = 0.4f;
 		S.FireInterval = 1.0f;
 		S.MagazineSize = 3;
 		S.ReloadTime = 2.4f;
@@ -47,9 +47,9 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		S.Description = LOCTEXT("GooGunDesc", "Rajada de 3 bolhas de gosma. Dispersa: melhor de perto.");
 		S.Damage = 9.f;
 		S.ProjectileSpeed = 3400.f;
-		S.ProjectileGravityScale = 0.4f;
+		S.ProjectileGravityScale = 0.2f;
 		S.MaxRange = 2400.f;
-		S.SpreadDegrees = 3.5f;
+		S.SpreadDegrees = 2.2f;
 		S.ShotsPerTrigger = 3;
 		S.BurstShotInterval = 0.08f;
 		S.FireInterval = 0.55f;
@@ -66,9 +66,9 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		S.Description = LOCTEXT("CheesePistolDesc", "Balas de queijo rápidas. Equilibrada para qualquer distância.");
 		S.Damage = 16.f;
 		S.ProjectileSpeed = 4500.f;
-		S.ProjectileGravityScale = 0.15f;
+		S.ProjectileGravityScale = 0.06f;
 		S.MaxRange = 4500.f;
-		S.SpreadDegrees = 0.8f;
+		S.SpreadDegrees = 0.35f;
 		S.FireInterval = 0.45f;
 		S.MagazineSize = 10;
 		S.ReloadTime = 1.5f;

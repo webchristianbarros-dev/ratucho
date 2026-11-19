@@ -74,8 +74,9 @@ public:
 	TSubclassOf<ARatProjectile> ProjectileClass;
 
 protected:
+	/** Cliente: pede o disparo para o PONTO sob a mira (o servidor mira da boca do cano até ele). */
 	UFUNCTION(Server, Reliable)
-	void ServerFire(FVector_NetQuantizeNormal AimDirection);
+	void ServerFire(FVector_NetQuantize10 AimTarget);
 
 	UFUNCTION(Server, Reliable)
 	void ServerReload();
@@ -86,11 +87,14 @@ protected:
 private:
 	ARatCharacter* GetRat() const;
 	bool CanFireNow(double Now) const;
-	void SpawnProjectile(const FVector& AimDirection);
+	void SpawnProjectile(const FVector& AimTarget);
+	/** Direção da boca do cano até o alvo já compensando a queda do projétil (arco baixo). */
+	FVector BallisticDirection(const FVector& From, const FVector& Target) const;
+	bool FireAtTarget(const FVector& AimTarget);
 	void FireBurstShot();
 	void StartReload();
 	void FinishReload();
-	FVector ComputeLocalAimDirection() const;
+	FVector ComputeLocalAimTarget() const;
 
 	UPROPERTY(ReplicatedUsing = OnRep_WeaponType)
 	ERatWeaponType WeaponType = ERatWeaponType::CheesePistol;
@@ -108,7 +112,7 @@ private:
 	double LastLocalFireTime = -100.0;
 	double LastServerFireTime = -100.0;
 	int32 PendingBurstShots = 0;
-	FVector PendingBurstDirection = FVector::ForwardVector;
+	FVector PendingBurstTarget = FVector::ZeroVector;
 	FTimerHandle BurstTimer;
 	FTimerHandle ReloadTimer;
 };

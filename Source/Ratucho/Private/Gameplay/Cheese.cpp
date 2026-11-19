@@ -1,4 +1,8 @@
 #include "Gameplay/Cheese.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
+#include "World/RatSpawnPoints.h"
+#include "EngineUtils.h"
 
 #include "Characters/RatCharacter.h"
 #include "Combat/RatProjectile.h"
@@ -256,7 +260,52 @@ FVector ACheese::FindSafeGroundLocation(const FVector& Desired) const
 	{
 		Result = Adjusted;
 	}
-	return Result;
+	return EnsureReachable(Result);
+}
+
+FVector ACheese::EnsureReachable(const FVector& P) const
+{
+	// Em cima dos móveis vale (os ratos escalam). Num vão fechado (teto baixo logo acima: dentro de prateleira,
+	// embaixo de armário) e sem caminho a pé até lá, o queijo vai para o ponto alcançável mais perto.
+	UWorld* World = GetWorld();
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(CheeseReach), false, this);
+	FHitResult Up;
+	const bool bLowCeiling = World->LineTraceSingleByChannel(Up, P + FVector(0.f, 0.f, 20.f), P + FVector(0.f, 0.f, 170.f), ECC_WorldStatic, Q);
+	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!Nav)
+	{
+		return P;
+	}
+	FVector Anchor = FVector::ZeroVector;
+	bool bHaveAnchor = false;
+	for (const ARatSpawnPoint* S : TActorRange<ARatSpawnPoint>(World))
+	{
+		Anchor = S->GetActorLocation(); bHaveAnchor = true; break;
+	}
+	if (!bHaveAnchor)
+	{
+		return P;
+	}
+	FNavLocation OnNav;
+	const bool bOnNav = Nav->ProjectPointToNavigation(P, OnNav, FVector(90.f, 90.f, 160.f));
+	UNavigationPath* Path = Nav->FindPathToLocationSynchronously(World, Anchor, bOnNav ? OnNav.Location : P);
+	const bool bReach = bOnNav && Path && Path->IsValid() && !Path->IsPartial();
+	if (bReach || !bLowCeiling)
+	{
+		return P;
+	}
+	FVector Out = LastSafeLocation.IsNearlyZero() ? Anchor : LastSafeLocation;
+	if (Path && Path->PathPoints.Num() > 0)
+	{
+		Out = Path->PathPoints.Last();   // ponta do caminho a pé mais perto do vão
+	}
+	FHitResult Down;
+	if (World->LineTraceSingleByChannel(Down, Out + FVector(0.f, 0.f, 60.f), Out - FVector(0.f, 0.f, 300.f), ECC_WorldStatic, Q))
+	{
+		Out = Down.ImpactPoint + FVector(0.f, 0.f, Collision->GetScaledSphereRadius() + 2.f);
+	}
+	UE_LOG(LogRatucho, Display, TEXT("[Cheese] caiu num vão sem acesso em %s; levado para %s"), *P.ToCompactString(), *Out.ToCompactString());
+	return Out;
 }
 
 void ACheese::HandleProjectileStop(const FHitResult& ImpactResult)

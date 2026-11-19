@@ -41,6 +41,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ratucho") bool IsDead() const { return bIsDead; }
 	UFUNCTION(BlueprintPure, Category = "Ratucho") bool IsInvulnerable() const;
 	UFUNCTION(BlueprintPure, Category = "Ratucho") bool IsCarryingCheese() const { return bCarryingCheese; }
+	/** Botão direito segurado: mira (zoom; o rifle vira luneta e acerta exato). */
+	bool IsAiming() const { return bAiming; }
 
 	/** Buraco de rato em que o rato está agora (para o HUD e a interação E). */
 	class ARatTunnel* GetOverlappingTunnel() const;
@@ -93,7 +95,7 @@ public:
 	float MaxHealth = 120.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Camera")
-	float LookSensitivity = 1.f;
+	float LookSensitivity = 0.45f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Visual")
 	float HardLandingSpeed = 900.f;
@@ -138,6 +140,13 @@ protected:
 	void Input_WeaponNext(const FInputActionValue& Value);
 	UFUNCTION(Server, Reliable) void ServerThrowCheese();
 	void Input_MoveCompleted(const FInputActionValue& Value);
+	void Input_AimStarted(const FInputActionValue& Value);
+	void Input_AimCompleted(const FInputActionValue& Value);
+	UFUNCTION(Server, Reliable) void ServerSetAiming(bool bOn);
+	UPROPERTY(Replicated) bool bAiming = false;
+	float AimBlend = 0.f;
+	float DefaultFOV = 90.f;
+	float DefaultArm = 200.f;
 	UFUNCTION(Server, Unreliable) void ServerDriveInput(FVector2D Input);
 	UFUNCTION(Server, Reliable) void ServerVehicleDrift(bool bOn);
 	UFUNCTION(Server, Reliable) void ServerVehicleBoost(bool bOn);

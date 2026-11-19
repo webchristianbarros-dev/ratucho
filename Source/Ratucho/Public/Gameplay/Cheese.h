@@ -104,6 +104,8 @@ protected:
 private:
 	void ApplyCarriedState(bool bCarried);
 	FVector FindSafeGroundLocation(const FVector& Desired) const;
+	/** Garante que dá para pegar o queijo (fora de vãos fechados sem acesso). */
+	FVector EnsureReachable(const FVector& P) const;
 	void ServerTickAutoPickup();
 
 	UPROPERTY(ReplicatedUsing = OnRep_Carrier)

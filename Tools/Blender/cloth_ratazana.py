@@ -40,6 +40,10 @@ TOPS = ["HoodieBlack", "HoodiePink", "DenimVest", "PlaidShirt", "LabCoat", "Safe
 BOTTOMS = ["JeanShorts", "CamoShorts", "CargoPants", "PlaidSkirt", "SportShorts", "StripedPants", "Sweatpants", "Jeans"]
 LONG = {"CargoPants", "StripedPants", "Sweatpants", "Jeans"}          # cobrem a canela
 TORSO_FRAC = 0.64        # nas de cima, a parte central da roupa (sem mangas) cobre o tronco
+# mangas: curtas (braço) ou compridas (braço + antebraço); a cor vem das laterais da própria roupa
+SLEEVES = {"HoodieBlack": "long", "HoodiePink": "long", "DenimVest": "short", "PlaidShirt": "long", "LabCoat": "long",
+           "SafetyVest": "short", "SkullTee": "short"}
+SLEEVE_COLOR = {}
 INFLATE = 0.009          # m (o rato tem 0,75 m)
 SMOOTH_ITERS = 12
 
@@ -99,6 +103,24 @@ def _split_valleys(ob, n, bins=300):
     return [(b[i], b[i + 1]) for i in range(n)]
 
 
+def _albedo_material(src_mat):
+    """Cópia do material da folha que só emite a cor base (render sem luz nem brilho: a luz vem do jogo)."""
+    nm = "M_Albedo_" + src_mat.name
+    if bpy.data.materials.get(nm):
+        return bpy.data.materials[nm]
+    mat = src_mat.copy(); mat.name = nm
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    em = nt.nodes.new("ShaderNodeEmission")
+    if bsdf.inputs["Base Color"].links:
+        nt.links.new(bsdf.inputs["Base Color"].links[0].from_socket, em.inputs["Color"])
+    else:
+        em.inputs["Color"].default_value = bsdf.inputs["Base Color"].default_value
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
 def render_garments(res=512):
     os.makedirs(WORKIMG, exist_ok=True)
     sc = bpy.context.scene
@@ -131,6 +153,7 @@ def render_garments(res=512):
             for m in src.data.materials:
                 me.materials.append(m)
             ob = bpy.data.objects.new("G_" + name, me); sc.collection.objects.link(ob)
+            me.materials.clear(); me.materials.append(_albedo_material(src.data.materials[0]))
             vs = [v.co for v in me.vertices]
             mn = Vector([min(v[i] for v in vs) for i in range(3)]); mx = Vector([max(v[i] for v in vs) for i in range(3)])
             c = (mn + mx) / 2; W = mx.x - mn.x; H = mx.z - mn.z
@@ -204,7 +227,7 @@ def _dominant(ob):
     return dom
 
 
-def _region(rat, arm, kind, long_pants):
+def _region(rat, arm, kind, long_pants, sleeves=None):
     """Faces do rato cobertas pela roupa, pelo osso dominante de cada vértice."""
     dom = _dominant(rat)
     pel = arm.data.bones["pelvis"].head_local.z
@@ -212,6 +235,8 @@ def _region(rat, arm, kind, long_pants):
     waist = pel + (spine - pel) * 0.55
     if kind == "top":
         ok_bones = {"spine", "chest", "pelvis"}
+        if sleeves:
+            ok_bones |= {"upperarm_l", "upperarm_r"} | ({"lowerarm_l", "lowerarm_r"} if sleeves == "long" else set())
     else:
         ok_bones = {"pelvis", "thigh_l", "thigh_r"} | ({"calf_l", "calf_r"} if long_pants else set())
     head = arm.data.bones["head"].head_local.z
@@ -236,14 +261,16 @@ def _region(rat, arm, kind, long_pants):
         if kind == "bottom":
             faces += [p.index for p in ps]        # pernas: sem filtro (é onde a calça fica)
             continue
-        groups = [ps]
-        for g in groups:
-            if not g:
-                continue
-            gx = sorted(p.center.x for p in g)[len(g) // 2]; gy = sorted(p.center.y for p in g)[len(g) // 2]
-            ds = [math.hypot(p.center.x - gx, p.center.y - gy) for p in g]
-            med = sorted(ds)[len(ds) // 2]
-            faces += [p.index for p, d in zip(g, ds) if d <= med * 1.6 + 0.01]
+        # tronco: a frente fica toda; nas costas, só até a profundidade do corpo (a mochila fica de fora)
+        body = [p for p in ps if dom[p.vertices[0]] in ("spine", "chest", "pelvis")]
+        if not body:
+            faces += [p.index for p in ps]
+            continue
+        ys = sorted(p.center.y for p in body); xs_ = sorted(p.center.x for p in body)
+        y_front = ys[int(len(ys) * 0.05)]
+        width = xs_[int(len(xs_) * 0.95)] - xs_[int(len(xs_) * 0.05)]
+        y_back_max = y_front + width * 0.78
+        faces += [p.index for p in ps if p.center.y <= y_back_max or p.normal.y < 0.2]
     return faces, waist
 
 
@@ -397,6 +424,11 @@ def paint_overlays(rats=RATS, items=None, size=1024):
         if not os.path.exists(path):
             garment_texture(it)
         garments[it] = _load_px(path)            # (h, w, 4), linha 0 = baixo
+        if it in TOPS:
+            F = _load_px(os.path.join(WORKIMG, it + "_F.png"))
+            w0 = F.shape[1]; band = np.concatenate([F[:, : int(w0 * 0.16)], F[:, int(w0 * 0.84):]], axis=1).reshape(-1, 4)
+            band = band[band[:, 3] > 0.6]
+            SLEEVE_COLOR[it] = list(np.median(band[:, :3], axis=0)) + [1.0] if len(band) else None
     done = []
     for r in rats:
         rat = bpy.data.objects[r]; arm = bpy.data.objects[r + "_Armature"]
@@ -406,8 +438,12 @@ def paint_overlays(rats=RATS, items=None, size=1024):
         co = np.array([v.co[:] for v in me.vertices], dtype=np.float32)
         for it in items:
             kind = "top" if it in TOPS else "bottom"
-            faces, _ = _region(rat, arm, kind, it in LONG)
+            sl = SLEEVES.get(it) if kind == "top" else None
+            faces, _ = _region(rat, arm, kind, it in LONG, sl)
             fset = set(faces)
+            dom = _dominant(rat)
+            arm_faces = set(f for f in faces if sum(1 for i in me.polygons[f].vertices if (dom[i] or "").startswith(("upperarm", "lowerarm"))) * 2 >= len(me.polygons[f].vertices))
+            sleeve_col = SLEEVE_COLOR.get(it)
             tris = [t for t in me.loop_triangles if t.polygon_index in fset]
             if not tris:
                 continue
@@ -440,7 +476,10 @@ def paint_overlays(rats=RATS, items=None, size=1024):
                 u = np.clip((X - x0) / max(x1 - x0, 1e-6), 0, 1); v = np.clip((Z - z0) / max(z1 - z0, 1e-6), 0, 1)
                 col = (half + (1.0 - u) * (half - 1)) if back else (u * (half - 1))   # costas espelhadas
                 row = v * (gh - 1)
-                s = G[row.astype(int), col.astype(int)]
+                if t.polygon_index in arm_faces and sleeve_col is not None:
+                    s = np.broadcast_to(np.array(sleeve_col, dtype=np.float32), gx.shape + (4,))
+                else:
+                    s = G[row.astype(int), col.astype(int)]
                 yy = (gy[inside] - 0.5).astype(int); xx = (gx[inside] - 0.5).astype(int)
                 out[yy, xx] = s[inside]
 
@@ -500,3 +539,64 @@ def render_cloth_layers(rats=RATS, items=None):
             bpy.ops.render.render(write_still=True); n += 1
         rat.data.materials[0] = orig
     return n
+
+def preview(rat_name, top=None, bottom=None, out_prefix=None, flatten=0.8):
+    """Render de conferência (frente/costas/lado) do rato com as camadas de roupa, como o material do jogo faz:
+    pelo -> calça -> blusa e o relevo (normal) do pelo suavizado onde há roupa."""
+    import math
+    sc = bpy.context.scene
+    for e in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+        try:
+            sc.render.engine = e; break
+        except TypeError:
+            pass
+    sc.render.film_transparent = False; sc.view_settings.view_transform = "Standard"
+    if not sc.world:
+        sc.world = bpy.data.worlds.new("W")
+    rat = bpy.data.objects[rat_name]
+    base = rat.data.materials[0]
+    mat = base.copy(); mat.name = "M_Preview_" + rat_name
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    cur = bsdf.inputs["Base Color"].links[0].from_socket
+    nrm_link = bsdf.inputs["Normal"].links[0] if bsdf.inputs["Normal"].links else None
+    alpha_sum = None
+    for it in [x for x in (bottom, top) if x]:
+        tx = nt.nodes.new("ShaderNodeTexImage")
+        tx.image = bpy.data.images.load(os.path.join(TEX, "T_Cloth_%s_%s.png" % (it, rat_name)), check_existing=False)
+        mx = nt.nodes.new("ShaderNodeMix"); mx.data_type = "RGBA"
+        nt.links.new(tx.outputs["Alpha"], mx.inputs["Factor"]); nt.links.new(cur, mx.inputs[6]); nt.links.new(tx.outputs["Color"], mx.inputs[7])
+        cur = mx.outputs[2]
+        if alpha_sum is None:
+            alpha_sum = tx.outputs["Alpha"]
+        else:
+            m2 = nt.nodes.new("ShaderNodeMath"); m2.operation = "MAXIMUM"
+            nt.links.new(alpha_sum, m2.inputs[0]); nt.links.new(tx.outputs["Alpha"], m2.inputs[1]); alpha_sum = m2.outputs[0]
+    nt.links.new(cur, bsdf.inputs["Base Color"])
+    if nrm_link and alpha_sum is not None and flatten > 0:
+        nm = nrm_link.from_node
+        if nm.type == "NORMAL_MAP":
+            inv = nt.nodes.new("ShaderNodeMath"); inv.operation = "MULTIPLY_ADD"
+            nt.links.new(alpha_sum, inv.inputs[0]); inv.inputs[1].default_value = -flatten; inv.inputs[2].default_value = 1.0
+            nt.links.new(inv.outputs[0], nm.inputs["Strength"])
+    rat.data.materials[0] = mat
+    cam = bpy.data.objects.get("CPrev")
+    if not cam:
+        cd = bpy.data.cameras.new("CPrev"); cam = bpy.data.objects.new("CPrev", cd); sc.collection.objects.link(cam)
+        for nm_, rot, en in (("KPrev", (0.9, 0.1, -0.4), 3.0), ("FPrev", (1.2, 0.0, 2.6), 1.2)):
+            ld = bpy.data.lights.new(nm_, "SUN"); ld.energy = en
+            lo = bpy.data.objects.new(nm_, ld); sc.collection.objects.link(lo); lo.rotation_euler = rot
+    sc.camera = cam; cam.data.type = "ORTHO"; cam.data.ortho_scale = 0.62
+    sc.render.resolution_x = 520; sc.render.resolution_y = 620
+    for o in sc.objects:
+        if o.type == "MESH":
+            o.hide_render = o is not rat
+    c = rat.location + Vector((0, 0, 0.3))
+    outs = []
+    for v, loc, rot in (("F", c + Vector((0, -3, 0)), (math.pi / 2, 0, 0)), ("B", c + Vector((0, 3, 0)), (math.pi / 2, 0, math.pi)),
+                        ("S", c + Vector((3, 0, 0)), (math.pi / 2, 0, math.pi / 2))):
+        cam.location = loc; cam.rotation_euler = rot
+        sc.render.filepath = "%s_%s.png" % (out_prefix, v); bpy.ops.render.render(write_still=True); outs.append(sc.render.filepath)
+    rat.data.materials[0] = base
+    bpy.data.materials.remove(mat)
+    return outs

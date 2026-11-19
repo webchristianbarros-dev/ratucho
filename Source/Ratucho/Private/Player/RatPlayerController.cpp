@@ -18,6 +18,9 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "EngineUtils.h"
 #include "World/RatTunnel.h"
+#include "Components/CapsuleComponent.h"
+#include "Characters/RatPuppetComponent.h"
+#include "World/RatSpawnPoints.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
@@ -92,6 +95,7 @@ void ARatPlayerController::EnsureInputCreated()
 	Actions.Jump        = MakeAction(TEXT("IA_Jump"), EInputActionValueType::Boolean);
 	Actions.Sprint      = MakeAction(TEXT("IA_Sprint"), EInputActionValueType::Boolean);
 	Actions.Fire        = MakeAction(TEXT("IA_Fire"), EInputActionValueType::Boolean);
+	Actions.Aim         = MakeAction(TEXT("IA_Aim"), EInputActionValueType::Boolean);
 	Actions.Interact    = MakeAction(TEXT("IA_Interact"), EInputActionValueType::Boolean);
 	Actions.ThrowCheese = MakeAction(TEXT("IA_ThrowCheese"), EInputActionValueType::Boolean);
 	Actions.Reload      = MakeAction(TEXT("IA_Reload"), EInputActionValueType::Boolean);
@@ -140,6 +144,7 @@ void ARatPlayerController::EnsureInputCreated()
 	GameplayContext->MapKey(Actions.Sprint, EKeys::LeftShift);
 	GameplayContext->MapKey(Actions.Sprint, EKeys::RightShift);
 	GameplayContext->MapKey(Actions.Fire, EKeys::LeftMouseButton);
+	GameplayContext->MapKey(Actions.Aim, EKeys::RightMouseButton);
 	GameplayContext->MapKey(Actions.Interact, EKeys::E);
 	GameplayContext->MapKey(Actions.ThrowCheese, EKeys::G);
 	GameplayContext->MapKey(Actions.Reload, EKeys::R);
@@ -400,6 +405,17 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		return;
 	}
 	AutoMoveTime += DeltaTime;
+	// -RatLogBones: altura dos ossos acima do chão (base da cápsula), para ajustar poses sem depender da câmera
+	if (FParse::Param(FCommandLine::Get(), TEXT("RatLogBones")) && FMath::Fmod(AutoMoveTime, 0.4f) < DeltaTime && Rat->Puppet)
+	{
+		const float Floor = Rat->GetActorLocation().Z - Rat->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		FString Line;
+		for (const TCHAR* B : { TEXT("foot_l"), TEXT("foot_r"), TEXT("hand_l"), TEXT("hand_r"), TEXT("pelvis"), TEXT("chest"), TEXT("head") })
+		{
+			Line += FString::Printf(TEXT(" %s=%.0f"), B, Rat->Puppet->GetBoneLocation(FName(B)).Z - Floor);
+		}
+		UE_LOG(LogRatucho, Display, TEXT("[Bones] vel=%.0f quad=%.2f%s"), Rat->GetVelocity().Size2D(), Rat->Puppet->GetQuadAlpha(), *Line);
+	}
 	// Vitrine: começa no centro livre da cozinha, câmera mais afastada para ver o corpo inteiro.
 	if (AutoMoveMode >= 4 && AutoMoveMode != 8 && AutoMoveMode != 10 && !bAutoPlaced && HasAuthority())
 	{
@@ -535,9 +551,43 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 	{
 		// Vitrine do movimento: de lado, perto; ciclo parado (1,5 s) -> andando (3 s) -> correndo (3 s).
 		const float Cyc = FMath::Fmod(AutoMoveTime, 7.5f);
+		if (HasAuthority() && AutoRunStart.IsZero())
+		{
+			// ponto livre do chão com 1500 cm livres em +Y (mapa do gato)
+			for (ARatCat* Cat : TActorRange<ARatCat>(GetWorld()))
+			{
+				TArray<FVector> Pts;
+				Cat->GetFloorPoints(Pts);
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(RatRunTest), false, Rat);
+				for (const FVector& P : Pts)
+				{
+					const FVector A(P.X, P.Y, Cat->GetFloorZ() + 60.f);
+					if (!GetWorld()->SweepTestByChannel(A, A + FVector(0.f, 1500.f, 0.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(40.f, 35.f), Q))
+					{
+						AutoRunStart = A; break;
+					}
+				}
+			}
+			if (AutoRunStart.IsZero())
+			{
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(RatRunTest2), false, Rat);
+				for (const ARatSpawnPoint* SP : TActorRange<ARatSpawnPoint>(GetWorld()))
+				{
+					for (const FVector& Dir : { FVector(0.f, 1500.f, 0.f), FVector(0.f, -1500.f, 0.f) })
+					{
+						const FVector A = SP->GetActorLocation() + FVector(0.f, 0.f, 40.f) - Dir.GetSafeNormal() * 0.f;
+						if (AutoRunStart.IsZero() && Dir.Y > 0.f && !GetWorld()->SweepTestByChannel(A, A + Dir, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(40.f, 35.f), Q))
+						{
+							AutoRunStart = A;
+						}
+					}
+				}
+			}
+			if (AutoRunStart.IsZero()) { AutoRunStart = FVector(-300.f, -1500.f, 80.f); }
+		}
 		if (HasAuthority() && Cyc < DeltaTime)
 		{
-			Rat->SetActorLocation(FVector(-300.f, -1500.f, 80.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Rat->SetActorLocation(AutoRunStart, false, nullptr, ETeleportType::TeleportPhysics);
 			Rat->SetActorRotation(FRotator(0.f, 90.f, 0.f));
 		}
 		if (Rat->CameraBoom) { Rat->CameraBoom->TargetArmLength = 230.f; }

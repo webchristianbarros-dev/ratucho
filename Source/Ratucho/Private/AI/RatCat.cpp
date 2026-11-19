@@ -616,11 +616,11 @@ void ARatCat::Think(float Dt)
 		const bool bStuck = Now - LastProgressTime > 2.5;
 		if (Path.Num() == 0 || bStuck)
 		{
-			if (!bStuck && Nodes.Num() && FMath::FRand() < 0.35f)
+			if (!bStuck && Nodes.Num() && FMath::FRand() < 0.2f)
 			{
 				// chegou: às vezes senta para vigiar, às vezes tira um cochilo
-				const bool bNap = FMath::FRand() < 0.2f;
-				SetState(ERatCatState::Rest, bNap ? FMath::FRandRange(10.f, 16.f) : FMath::FRandRange(5.f, 9.f));
+				const bool bNap = FMath::FRand() < 0.12f;
+				SetState(ERatCatState::Rest, bNap ? FMath::FRandRange(6.f, 9.f) : FMath::FRandRange(2.5f, 4.5f));
 				SetPose(bNap ? ERatCatPose::Sleep : ERatCatPose::Sit);
 				break;
 			}
@@ -676,6 +676,19 @@ void ARatCat::Think(float Dt)
 			SetGoal(LastSeenPrey);
 		}
 		MoveAlong(ChaseSpeed, Dt);
+		// sem caminho até o rato (embaixo de mesa, vão estreito) ou sem sair do lugar: desiste e volta a andar
+		if (FVector::DistXY(GetActorLocation(), LastProgressLoc) > 100.f)
+		{
+			LastProgressLoc = GetActorLocation();
+			LastProgressTime = Now;
+		}
+		if ((Path.Num() == 0 && Now - ChaseStarted > 1.0) || Now - LastProgressTime > 2.0)
+		{
+			Prey.Reset();
+			NextHuntAllowed = Now + 2.5;
+			SetState(ERatCatState::Patrol);
+			break;
+		}
 		CatchRats(); // encostou na boca: pega
 		if (State == ERatCatState::Chase && FVector::DistXY(Rat->GetActorLocation(), GetActorLocation()) < PounceRange + CatRadius
 			&& Now - LastSawPrey < 0.2 && ClearLine(GetActorLocation(), Rat->GetActorLocation()))
