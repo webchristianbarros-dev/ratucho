@@ -11,6 +11,8 @@
 #include "Game/RatuchoGameState.h"
 #include "Gameplay/Cheese.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "EngineUtils.h"
+#include "World/RatTunnel.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
@@ -37,6 +39,7 @@ void ARatPlayerController::BeginPlay()
 		AddMappingContext();
 		SetInputMode(FInputModeGameOnly());
 		bShowMouseCursor = false;
+		HideEngineScreenMessages();
 
 		// Teste visual: -RatShots=N tira 4 screenshots a cada N segundos (Saved/Screenshots).
 		int32 ShotInterval = 0;
@@ -133,6 +136,15 @@ void ARatPlayerController::EnsureInputCreated()
 	GameplayContext->MapKey(Actions.Weapon2, EKeys::Two);
 	GameplayContext->MapKey(Actions.WeaponNext, EKeys::MouseScrollUp);
 	GameplayContext->MapKey(Actions.WeaponNext, EKeys::MouseScrollDown);
+}
+
+void ARatPlayerController::HideEngineScreenMessages()
+{
+	// Mensagens de depuração do motor ("REFLECTION CAPTURES NEED TO BE REBUILT"...) cobriam o HUD.
+	if (IsLocalController())
+	{
+		ConsoleCommand(TEXT("DisableAllScreenMessages"), false);
+	}
 }
 
 void ARatPlayerController::AddMappingContext()
@@ -324,7 +336,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 	}
 	AutoMoveTime += DeltaTime;
 	// Vitrine: começa no centro livre da cozinha, câmera mais afastada para ver o corpo inteiro.
-	if (AutoMoveMode >= 4 && !bAutoPlaced && HasAuthority())
+	if (AutoMoveMode >= 4 && AutoMoveMode != 8 && !bAutoPlaced && HasAuthority())
 	{
 		bAutoPlaced = true;
 		if (AutoMoveMode != 6)
@@ -338,6 +350,45 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 	}
 	// Modos de vitrine (câmera de lado, para capturas de teste):
 	// 4 = só caminhada em círculo, 5 = só corrida de 4 patas em círculo, 6 = vai reto para +X (escalar o móvel).
+	if (AutoMoveMode == 8)
+	{
+		// Teste dos túneis: começa no primeiro buraco e atravessa a rede a cada 2,5 s.
+		if (!HasAuthority())
+		{
+			return;
+		}
+		if (!bAutoPlaced)
+		{
+			for (ARatTunnel* T : TActorRange<ARatTunnel>(GetWorld()))
+			{
+				if (T && T->Order == 0)
+				{
+					const FTransform X = T->GetExitTransform();
+					Rat->SetActorLocation(X.GetLocation() + FVector(0.f, 0.f, 40.f), false, nullptr, ETeleportType::TeleportPhysics);
+					SetControlRotation(X.Rotator() + FRotator(-12.f, 180.f, 0.f));
+					bAutoPlaced = true;
+					break;
+				}
+			}
+			return;
+		}
+		if (FMath::Fmod(AutoMoveTime, 2.5f) < DeltaTime)
+		{
+			if (ARatTunnel* T = Rat->GetOverlappingTunnel())
+			{
+				const bool bOk = T->TravelServer(Rat);
+				ARatTunnel* D = T->GetDestination();
+				UE_LOG(LogRatucho, Display, TEXT("[Tunnel] %s -> %s viajou=%d agora em %s"), *T->DisplayName.ToString(),
+					D ? *D->DisplayName.ToString() : TEXT("-"), bOk ? 1 : 0, *Rat->GetActorLocation().ToCompactString());
+				SetControlRotation(Rat->GetActorRotation() + FRotator(-12.f, 180.f, 0.f));
+			}
+			else
+			{
+				UE_LOG(LogRatucho, Display, TEXT("[Tunnel] fora de qualquer buraco em %s"), *Rat->GetActorLocation().ToCompactString());
+			}
+		}
+		return;
+	}
 	if (AutoMoveMode == 7)
 	{
 		// Teste do queijo: teleporta até ele, pega e anda em círculo (alternando andar/correr).
@@ -349,6 +400,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			{
 				Rat->SetActorLocation(Cheese->GetActorLocation() + FVector(-60.f, 0.f, 40.f), false, nullptr, ETeleportType::TeleportPhysics);
 				Cheese->TryPickup(Rat, true);
+				bAutoPlaced = false; // depois de pegar, volta ao centro para andar em campo aberto
 			}
 			return;
 		}

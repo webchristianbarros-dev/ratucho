@@ -49,4 +49,6 @@ private:
 	int32 MaxBots = 7;
 	int32 NumBots = 5;
 	int32 Weapon = 0;
+	int32 CharacterIdx = 0;
+	TSharedRef<SWidget> BuildCharacterPicker();
 };

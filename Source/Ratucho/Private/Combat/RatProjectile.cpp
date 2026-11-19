@@ -92,6 +92,8 @@ void ARatProjectile::BeginPlay()
 	if (APawn* Inst = GetInstigator())
 	{
 		Collision->IgnoreActorWhenMoving(Inst, true);
+		// e o atirador também ignora o próprio projétil (senão a cápsula "trava" no tiro recém-saído)
+		Inst->MoveIgnoreActorAdd(this);
 	}
 	if (HasAuthority())
 	{

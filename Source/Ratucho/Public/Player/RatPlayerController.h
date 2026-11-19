@@ -76,6 +76,7 @@ protected:
 
 private:
 	void EnsureInputCreated();
+	void HideEngineScreenMessages();
 	void AddMappingContext();
 	void Input_ScoreboardStarted(const FInputActionValue& Value);
 	void Input_ScoreboardCompleted(const FInputActionValue& Value);

@@ -259,6 +259,51 @@ TSharedRef<SWidget> SRatMainMenu::BuildHome()
 		];
 }
 
+TSharedRef<SWidget> SRatMainMenu::BuildCharacterPicker()
+{
+	auto CharButton = [this](int32 Index)
+	{
+		const ERatCharacterType Type = static_cast<ERatCharacterType>(Index);
+		const FLinearColor Fur = RatuchoDefaults::CharacterFurColor(Type);
+		return SNew(SBox).WidthOverride(230.f).Padding(FMargin(6.f, 4.f))
+		[
+			SNew(SButton)
+			.ButtonColorAndOpacity_Lambda([this, Index]() { return CharacterIdx == Index ? RatUI::Selected : RatUI::Button; })
+			.ContentPadding(FMargin(10.f, 10.f))
+			.OnClicked_Lambda([this, Index]()
+			{
+				RatSfx::PlayCue(nullptr, ERatSfx::UiClick);
+				CharacterIdx = Index;
+				return FReply::Handled();
+			})
+			[
+				SNew(SVerticalBox)
+				// amostra da pelagem (círculo de cor) + nome
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(SBox).WidthOverride(46.f).HeightOverride(46.f)
+					[
+						SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FSlateColor(Fur))
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f, 0.f, 0.f)
+				[
+					SNew(STextBlock).Text(RatuchoDefaults::CharacterDisplayName(Type)).Font(RatUI::Font(20)).ColorAndOpacity(FSlateColor(FLinearColor::White))
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
+				[
+					SNew(STextBlock).Text(RatuchoDefaults::CharacterDescription(Type)).Font(RatUI::Font(12, false)).ColorAndOpacity(FSlateColor(RatUI::Cream))
+					.AutoWrapText(true).Justification(ETextJustify::Center)
+				]
+			]
+		];
+	};
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[CharButton(0)]
+		+ SHorizontalBox::Slot().AutoWidth()[CharButton(1)]
+		+ SHorizontalBox::Slot().AutoWidth()[CharButton(2)];
+}
+
 TSharedRef<SWidget> SRatMainMenu::BuildWeaponPicker()
 {
 	auto WeaponButton = [this](int32 Index)
@@ -354,20 +399,25 @@ TSharedRef<SWidget> SRatMainMenu::BuildSetup()
 			SNew(STextBlock).Font(RatUI::Font(12, false)).ColorAndOpacity(FSlateColor(RatUI::Cream))
 			.Text(FText::Format(LOCTEXT("BotsHint", "Máximo inicial: {0} bots (limite de desempenho testado). Você não conta como bot."), FText::AsNumber(MaxBots)))
 		]
-		// Arma
+		// Personagem (as armas trocam na partida: 1, 2 ou rodinha do mouse)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 		[
-			RatUI::MakeLabel(LOCTEXT("WeaponLabel", "ARMA"), 16, RatUI::Cheese)
+			RatUI::MakeLabel(LOCTEXT("CharLabel", "PERSONAGEM"), 16, RatUI::Cheese)
 		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 18.f)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 6.f)
 		[
-			BuildWeaponPicker()
+			BuildCharacterPicker()
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 14.f)
+		[
+			SNew(STextBlock).Font(RatUI::Font(12, false)).ColorAndOpacity(FSlateColor(RatUI::Cream))
+			.Text(LOCTEXT("WeaponsHint", "Armas na partida: 1 estilingue  •  2 lançador  •  rodinha do mouse alterna"))
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 		[
 			RatUI::MakeButton(LOCTEXT("Go", "Começar partida"), FOnClicked::CreateLambda([this, W]()
 			{
-				if (W.IsValid()) { W->StartMatch(NumBots, Weapon); }
+				if (W.IsValid()) { W->StartMatch(NumBots, Weapon, CharacterIdx); }
 				return FReply::Handled();
 			}), FSlateColor(FLinearColor(0.85f, 0.55f, 0.05f)), 420.f, 26)
 		]
@@ -401,17 +451,17 @@ TSharedRef<SWidget> SRatMainMenu::BuildJoin()
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 		[
-			RatUI::MakeLabel(LOCTEXT("WeaponLabel2", "ARMA"), 16, RatUI::Cheese)
+			RatUI::MakeLabel(LOCTEXT("CharLabel2", "PERSONAGEM"), 16, RatUI::Cheese)
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 18.f)
 		[
-			BuildWeaponPicker()
+			BuildCharacterPicker()
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 		[
 			RatUI::MakeButton(LOCTEXT("Connect", "Conectar"), FOnClicked::CreateLambda([this, W]()
 			{
-				if (W.IsValid()) { W->JoinMatch(AddressBox.IsValid() ? AddressBox->GetText().ToString() : FString(), Weapon); }
+				if (W.IsValid()) { W->JoinMatch(AddressBox.IsValid() ? AddressBox->GetText().ToString() : FString(), Weapon, CharacterIdx); }
 				return FReply::Handled();
 			}), FSlateColor(FLinearColor(0.85f, 0.55f, 0.05f)))
 		]

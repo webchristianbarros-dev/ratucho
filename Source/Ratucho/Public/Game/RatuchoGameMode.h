@@ -82,6 +82,7 @@ private:
 	/** Pontos usados recentemente (evita dois ratos no mesmo ponto ao mesmo tempo). */
 	mutable TMap<TWeakObjectPtr<ARatSpawnPoint>, double> RecentSpawnUse;
 	ERatWeaponType HostWeapon = ERatWeaponType::Slingshot;
+	int32 HostCharacter = 0;
 	int32 NextHumanIndex = 1;
 	int32 LastCountdownSecond = -1;
 	FTimerHandle MatchTimer;

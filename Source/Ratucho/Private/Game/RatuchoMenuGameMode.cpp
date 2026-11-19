@@ -71,21 +71,21 @@ void ARatMenuPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void ARatMenuPlayerController::StartMatch(int32 NumBots, int32 Weapon)
+void ARatMenuPlayerController::StartMatch(int32 NumBots, int32 Weapon, int32 CharacterIndex)
 {
-	const FString Options = FString::Printf(TEXT("listen?Bots=%d?Weapon=%d"), NumBots, Weapon);
+	const FString Options = FString::Printf(TEXT("listen?Bots=%d?Weapon=%d?Char=%d"), NumBots, Weapon, CharacterIndex);
 	UE_LOG(LogRatucho, Display, TEXT("Iniciando partida: %s %s"), RatuchoDefaults::KitchenMap, *Options);
 	UGameplayStatics::OpenLevel(this, FName(RatuchoDefaults::KitchenMap), true, Options);
 }
 
-void ARatMenuPlayerController::JoinMatch(const FString& Address, int32 Weapon)
+void ARatMenuPlayerController::JoinMatch(const FString& Address, int32 Weapon, int32 CharacterIndex)
 {
 	FString Addr = Address.TrimStartAndEnd();
 	if (Addr.IsEmpty())
 	{
 		Addr = TEXT("127.0.0.1");
 	}
-	const FString URL = FString::Printf(TEXT("%s?Weapon=%d"), *Addr, Weapon);
+	const FString URL = FString::Printf(TEXT("%s?Weapon=%d?Char=%d"), *Addr, Weapon, CharacterIndex);
 	UE_LOG(LogRatucho, Display, TEXT("Conectando em %s"), *URL);
 	ClientTravel(URL, TRAVEL_Absolute);
 }
