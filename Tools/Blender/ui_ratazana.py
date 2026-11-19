@@ -85,3 +85,64 @@ def radar_frame(inner=0.78):
     o = bpy.data.images.new("T_UI_MapFrame", w, h, alpha=True)
     o.pixels = px.ravel(); o.filepath_raw = os.path.join(OUT, "T_UI_MapFrame.png"); o.file_format = "PNG"; o.save()
     return o.filepath_raw
+
+
+MENU_ITEMS = {
+    # nome: (peças, (x0,x1) fração ou None, (z0,z1) fração ou None, largura px)
+    "T_M_FramePortrait": (["P00"], None, None, 512),
+    "T_M_Pedestal": (["P02"], (0.0, 0.44), (0.0, 0.62), 1024),
+    "T_M_Grid": (["P02"], (0.47, 1.0), None, 1024),
+    "T_M_Banner": (["P04"], None, None, 384),
+    "T_M_PlankPaw": (["P05"], None, None, 768),
+    "T_M_IconShirt": (["P06"], None, None, 256), "T_M_IconHat": (["P07"], None, None, 256),
+    "T_M_IconGlasses": (["P08"], None, None, 256), "T_M_IconBag": (["P09"], None, None, 256),
+    "T_M_IconCheese": (["P10"], None, None, 256), "T_M_IconGun": (["P11"], None, None, 256),
+    "T_M_PlankInset": (["P12"], None, None, 768),
+    "T_M_PlankCheese": (["P13"], None, None, 768),
+    "T_M_Board": (["P15"], None, None, 1024),
+    "T_M_Plank": (["P16"], None, None, 768),
+    "T_M_PlankSmall": (["P17"], None, None, 384),
+    "T_M_PlateInset": (["P19"], None, None, 768),
+    "T_M_CheesePlate": (["P20"], None, None, 768),
+    "T_M_Check": (["P21"], None, None, 256), "T_M_Cross": (["P22"], None, None, 256),
+}
+
+
+def render_items(split_blend, items):
+    bpy.ops.wm.open_mainfile(filepath=split_blend)
+    sc = bpy.context.scene
+    for e in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+        try:
+            sc.render.engine = e; break
+        except TypeError:
+            pass
+    sc.render.film_transparent = True
+    sc.render.image_settings.file_format = "PNG"; sc.render.image_settings.color_mode = "RGBA"
+    sc.view_settings.view_transform = "Standard"
+    w = bpy.data.worlds.new("W"); sc.world = w; w.use_nodes = True
+    bg = next(n for n in w.node_tree.nodes if n.type == "BACKGROUND"); bg.inputs[0].default_value = (0.75, 0.74, 0.72, 1); bg.inputs[1].default_value = 1.1
+    cd = bpy.data.cameras.new("UICam"); cam = bpy.data.objects.new("UICam", cd); sc.collection.objects.link(cam); sc.camera = cam
+    cd.type = "ORTHO"
+    for nm, en, rot in (("UIKey", 2.2, (1.0, 0.15, -0.35)), ("UIFill", 0.7, (1.3, -0.3, 0.6))):
+        ld = bpy.data.lights.new(nm, "SUN"); ld.energy = en
+        lo = bpy.data.objects.new(nm, ld); sc.collection.objects.link(lo); lo.rotation_euler = rot
+    out = []
+    for name, (pieces, xcut, zcut, width) in items.items():
+        objs = [bpy.data.objects[p] for p in pieces if p in bpy.data.objects]
+        for o in sc.objects:
+            if o.type == "MESH":
+                o.hide_render = o not in objs
+        mn, mx = _bounds(objs)
+        if xcut:
+            x0 = mn.x + (mx.x - mn.x) * xcut[0]; x1 = mn.x + (mx.x - mn.x) * xcut[1]; mn.x, mx.x = x0, x1
+        if zcut:
+            z0 = mn.z + (mx.z - mn.z) * zcut[0]; z1 = mn.z + (mx.z - mn.z) * zcut[1]; mn.z, mx.z = z0, z1
+        W = (mx.x - mn.x) * 1.03; H = (mx.z - mn.z) * 1.03
+        c = (mn + mx) / 2
+        sc.render.resolution_x = width; sc.render.resolution_y = max(16, int(width * H / W))
+        cd.ortho_scale = max(W, H)
+        cam.location = Vector((c.x, mn.y - 2.0, c.z)); cam.rotation_euler = (1.5708, 0, 0)
+        p = os.path.join(OUT, name + ".png"); sc.render.filepath = p
+        bpy.ops.render.render(write_still=True)
+        out.append((name, sc.render.resolution_x, sc.render.resolution_y))
+    return out

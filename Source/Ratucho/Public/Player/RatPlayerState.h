@@ -29,6 +29,11 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")
 	ERatCharacterType Character = ERatCharacterType::Pip;
 
+	/** Acessórios (índice no catálogo do slot; -1 = nenhum): chapéu, óculos, pescoço. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho") int32 AccHead = -1;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho") int32 AccEyes = -1;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho") int32 AccNeck = -1;
+
 	/** Traço de personalidade (bots) — só informativo. */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")
 	FString Trait;

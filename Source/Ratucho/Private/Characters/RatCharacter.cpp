@@ -98,6 +98,16 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 	CharacterMaterials = { MatPip.Object, MatNeve.Object, MatVovo.Object };
 	Puppet->SetCastShadow(true);
 
+	for (int32 i = 0; i < 3; ++i)
+	{
+		UStaticMeshComponent* A = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Accessory%d"), i));
+		A->SetupAttachment(Puppet);
+		A->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		A->SetCanEverAffectNavigation(false);
+		A->SetVisibility(false);
+		AccessoryComps.Add(A);
+	}
+
 	CheeseSocket = CreateDefaultSubobject<USceneComponent>(TEXT("CheeseSocket"));
 	CheeseSocket->SetupAttachment(Puppet);
 
@@ -430,6 +440,49 @@ void ARatCharacter::OnRep_PlayerState()
 	ApplyColors();
 }
 
+void ARatCharacter::ApplyAccessories()
+{
+	const ARatPlayerState* PS = GetPlayerState<ARatPlayerState>();
+	const USkeletalMesh* SK = Puppet ? Cast<USkeletalMesh>(Puppet->GetSkinnedAsset()) : nullptr;
+	if (!PS || !SK)
+	{
+		return;
+	}
+	const FString Rat = RatuchoDefaults::CharacterAssetName(PS->Character);
+	const int32 Choice[3] = { PS->AccHead, PS->AccEyes, PS->AccNeck };
+	static const FName Bones[3] = { TEXT("head"), TEXT("head"), TEXT("chest") };
+	const FReferenceSkeleton& Ref = SK->GetRefSkeleton();
+	for (int32 Slot = 0; Slot < 3 && Slot < AccessoryComps.Num(); ++Slot)
+	{
+		UStaticMeshComponent* A = AccessoryComps[Slot];
+		const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(Slot);
+		if (!A || !Cat.IsValidIndex(Choice[Slot]))
+		{
+			if (A) { A->SetVisibility(false); }
+			continue;
+		}
+		const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Accessories/SM_Acc_%s_%s.SM_Acc_%s_%s"),
+			Cat[Choice[Slot]].Id, *Rat, Cat[Choice[Slot]].Id, *Rat);
+		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, *Path);
+		const int32 BI = Ref.FindBoneIndex(Bones[Slot]);
+		if (!M || BI == INDEX_NONE)
+		{
+			A->SetVisibility(false);
+			continue;
+		}
+		// a malha do acessório está no espaço do personagem (pose de repouso): relativo ao osso = inverso do osso em repouso
+		FTransform BoneCS = Ref.GetRefBonePose()[BI];
+		for (int32 P = Ref.GetParentIndex(BI); P != INDEX_NONE; P = Ref.GetParentIndex(P))
+		{
+			BoneCS = BoneCS * Ref.GetRefBonePose()[P];
+		}
+		A->SetStaticMesh(M);
+		A->AttachToComponent(Puppet, FAttachmentTransformRules::KeepRelativeTransform, Bones[Slot]);
+		A->SetRelativeTransform(BoneCS.Inverse());
+		A->SetVisibility(true);
+	}
+}
+
 void ARatCharacter::ApplyColors()
 {
 	if (const ARatPlayerState* PS = GetPlayerState<ARatPlayerState>())
@@ -457,6 +510,7 @@ void ARatCharacter::ApplyColors()
 				FurMIDs.Add(MID);
 			}
 		}
+		ApplyAccessories();
 		return;
 	}
 	// Rato do Tripo (antigo): uma instância de material por personagem, aplicada em todos os slots.

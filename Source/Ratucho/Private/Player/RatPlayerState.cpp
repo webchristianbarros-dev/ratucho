@@ -11,4 +11,7 @@ void ARatPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ARatPlayerState, Weapon);
 	DOREPLIFETIME(ARatPlayerState, Trait);
 	DOREPLIFETIME(ARatPlayerState, Character);
+	DOREPLIFETIME(ARatPlayerState, AccHead);
+	DOREPLIFETIME(ARatPlayerState, AccEyes);
+	DOREPLIFETIME(ARatPlayerState, AccNeck);
 }

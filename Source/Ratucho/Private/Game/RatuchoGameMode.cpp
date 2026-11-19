@@ -61,6 +61,9 @@ FString ARatuchoGameMode::InitNewPlayer(APlayerController* NewPlayerController, 
 		PS->Weapon = static_cast<ERatWeaponType>(FMath::Clamp(WeaponOpt, 0, RatuchoDefaults::NumWeapons - 1));
 		PS->Character = static_cast<ERatCharacterType>(FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Char"), HostCharacter), 0, 2));
 		PS->RatColor = RatuchoDefaults::CharacterFurColor(PS->Character);
+		PS->AccHead = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Head"), -1), -1, RatuchoDefaults::Accessories(0).Num() - 1);
+		PS->AccEyes = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Eyes"), -1), -1, RatuchoDefaults::Accessories(1).Num() - 1);
+		PS->AccNeck = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Neck"), -1), -1, RatuchoDefaults::Accessories(2).Num() - 1);
 
 		// "Name" é preenchido pela engine com o nome do computador; usamos "RatName".
 		FString Name = UGameplayStatics::ParseOption(Options, TEXT("RatName"));
@@ -286,7 +289,12 @@ void ARatuchoGameMode::SpawnBots()
 			PS->RatColor = Profile.Color;
 			PS->Weapon = Profile.PreferredWeapon;
 			PS->Trait = Profile.Trait;
-			PS->Character = Profile.Character;
+			// bots: personagem e roupas sorteados a cada partida (a personalidade vem do perfil)
+			PS->Character = static_cast<ERatCharacterType>(FMath::RandRange(0, static_cast<int32>(ERatCharacterType::Count) - 1));
+			PS->AccHead = FMath::RandRange(0, 99) < 75 ? FMath::RandRange(0, RatuchoDefaults::Accessories(0).Num() - 1) : -1;
+			PS->AccEyes = FMath::RandRange(0, 99) < 45 ? FMath::RandRange(0, RatuchoDefaults::Accessories(1).Num() - 1) : -1;
+			PS->AccNeck = FMath::RandRange(0, 99) < 40 ? FMath::RandRange(0, RatuchoDefaults::Accessories(2).Num() - 1) : -1;
+			PS->RatColor = RatuchoDefaults::CharacterFurColor(PS->Character);
 		}
 		RestartPlayer(Bot);
 		Bots.Add(Bot);

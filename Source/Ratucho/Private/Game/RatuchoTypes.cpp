@@ -79,6 +79,30 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 	return S;
 }
 
+TArrayView<const FRatAccessory> RatuchoDefaults::Accessories(int32 Slot)
+{
+	static const FRatAccessory Head[] = { {TEXT("RedCap"), TEXT("Boné vermelho")}, {TEXT("PirateHat"), TEXT("Chapéu pirata")}, {TEXT("CowboyHat"), TEXT("Chapéu de caubói")},
+		{TEXT("Beanie"), TEXT("Gorro azul")}, {TEXT("HardHat"), TEXT("Capacete")}, {TEXT("GreenCap"), TEXT("Boné verde")} };
+	static const FRatAccessory Eyes[] = { {TEXT("Goggles"), TEXT("Óculos de aviador")}, {TEXT("Sunglasses"), TEXT("Óculos escuros")}, {TEXT("GogglesRound"), TEXT("Óculos redondos")} };
+	static const FRatAccessory Neck[] = { {TEXT("RedScarf"), TEXT("Cachecol vermelho")}, {TEXT("BlueScarf"), TEXT("Cachecol azul")}, {TEXT("Chain"), TEXT("Corrente")} };
+	switch (Slot)
+	{
+	case 0: return TArrayView<const FRatAccessory>(Head, UE_ARRAY_COUNT(Head));
+	case 1: return TArrayView<const FRatAccessory>(Eyes, UE_ARRAY_COUNT(Eyes));
+	default: return TArrayView<const FRatAccessory>(Neck, UE_ARRAY_COUNT(Neck));
+	}
+}
+
+FString RatuchoDefaults::CharacterAssetName(ERatCharacterType Type)
+{
+	switch (Type)
+	{
+	case ERatCharacterType::Neve: return TEXT("Nina");
+	case ERatCharacterType::Vovo: return TEXT("Juno");
+	default: return TEXT("Pedrinho");
+	}
+}
+
 const FRatWeaponArt& RatuchoDefaults::WeaponArt(ERatWeaponType Type)
 {
 	// Grip/Muzzle medidos nos ícones (vista lateral) de cada arma; cano em +X (a gosma aponta para -X).

@@ -125,9 +125,19 @@ struct FRatWeaponArt
 	FLinearColor Trail;
 };
 
+/** Acessório vestível (malha por personagem: SM_Acc_<Id>_<Personagem>). */
+struct FRatAccessory
+{
+	const TCHAR* Id;
+	const TCHAR* Name;
+};
+
 namespace RatuchoDefaults
 {
 	RATUCHO_API const FRatWeaponArt& WeaponArt(ERatWeaponType Type);
+	/** Slot 0 = cabeça, 1 = olhos, 2 = pescoço. */
+	RATUCHO_API TArrayView<const FRatAccessory> Accessories(int32 Slot);
+	RATUCHO_API FString CharacterAssetName(ERatCharacterType Type);
 	inline constexpr int32 NumWeapons = static_cast<int32>(ERatWeaponType::Count);
 	RATUCHO_API FRatWeaponStats MakeWeaponStats(ERatWeaponType Type);
 	RATUCHO_API TArray<FRatBotProfile> MakeBotRoster();
