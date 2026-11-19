@@ -11,8 +11,13 @@
 #include "Engine/Font.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/SceneCapture2D.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "RenderingThread.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Game/RatuchoGameState.h"
@@ -380,10 +385,8 @@ void ARatHUD::DrawHUD()
 
 	DrawNameplates(GS, Me);
 	DrawCheeseMarker(GS, Me);
-	if (!PC->IsScoreboardHeld())
-	{
-		DrawLogoAndPlayers(GS, Me);
-	}
+	// Tab: o ranking abre à esquerda (lista completa com eliminações), sem cobrir o centro da tela
+	DrawLogoAndPlayers(GS, Me, PC->IsScoreboardHeld());
 	DrawTimerAndCheese(GS, Me);
 	DrawStatusCard(Me);
 	DrawWeapons(Me);
@@ -392,10 +395,6 @@ void ARatHUD::DrawHUD()
 	DrawFeed(GS);
 	DrawHints(GS, Me);
 	DrawDeathOverlay(GS, Me);
-	if (PC->IsScoreboardHeld())
-	{
-		DrawScoreboard(GS, TEXT("RANKING DA PARTIDA"), Canvas->ClipY * 0.12f);
-	}
 }
 
 void ARatHUD::PlayPhaseSounds(const ARatuchoGameState* GS)
@@ -420,7 +419,7 @@ void ARatHUD::PlayPhaseSounds(const ARatuchoGameState* GS)
 	LastCountdown = Cd;
 }
 
-void ARatHUD::DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me)
+void ARatHUD::DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me, bool bExpanded)
 {
 	const float X = 18.f * S();
 	// Logo (textura 3D renderizada no Blender); sem ela, texto
@@ -434,51 +433,76 @@ void ARatHUD::DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me)
 		Text(TEXT("RATUCHO"), X, 10.f * S(), HudColors::Cheese, 2.0f);
 	}
 
-	// Lista de ratos: retrato com anel colorido, nome, vida e posição
+	// Ranking no estilo da referência: retrato com anel, nome grande, posição em destaque à direita;
+	// só "Você" tem a barra de vida. Normal: 4 primeiros (+ você). Tab: todos, com eliminações/quedas.
 	const TArray<ARatPlayerState*> Ranking = GetRanking(GS);
 	const APlayerState* LocalPS = PlayerOwner ? PlayerOwner->PlayerState : nullptr;
 	const ARatPlayerState* Carrier = GS->GetCheeseCarrierState();
-	float Y = 92.f * S();
-	const float RowH = 52.f * S();
-	const float W = 250.f * S();
-	for (int32 i = 0; i < Ranking.Num() && i < 8; ++i)
+	TArray<int32> Rows;
+	for (int32 i = 0; i < Ranking.Num(); ++i)
+	{
+		if (bExpanded || i < 4 || Ranking[i] == LocalPS)
+		{
+			Rows.Add(i);
+		}
+	}
+	const float RowH = 50.f * S();
+	const float W = (bExpanded ? 300.f : 236.f) * S();
+	float Y = 90.f * S();
+	// fundo: faixa escura suave atrás da lista (sem "caixinhas" por linha)
+	RoundPanel(X - 8.f * S(), Y - 6.f * S(), W + 16.f * S(), Rows.Num() * RowH + 12.f * S() + (bExpanded ? 24.f * S() : 0.f), 16.f * S(),
+		FLinearColor(0.03f, 0.02f, 0.02f, bExpanded ? 0.55f : 0.32f));
+	if (bExpanded)
+	{
+		Text(TEXT("RANKING"), X + 4.f * S(), Y + 4.f * S(), HudColors::Cheese, 0.7f);
+		Text(TEXT("elim.  quedas"), X + W - 8.f * S() - Measure(TEXT("elim.  quedas"), 0.55f, false).X, Y + 6.f * S(), HudColors::Dim, 0.55f, false, false, false);
+		Y += 24.f * S();
+	}
+	for (int32 i : Rows)
 	{
 		const ARatPlayerState* PS = Ranking[i];
 		const bool bLocal = PS == LocalPS;
 		const bool bCarrier = PS == Carrier;
 		const ARatCharacter* Pawn = bLocal ? Me : PawnOf(PS);
 		const bool bDead = !Pawn || Pawn->IsDead();
-		const FLinearColor Accent = AccentFor(PS);
 		const float CY = Y + RowH * 0.5f;
-		Pill(X + 26.f * S(), Y + 7.f * S(), W, RowH - 14.f * S(),
-			bCarrier ? FLinearColor(0.42f, 0.27f, 0.02f, 0.78f) : (bLocal ? FLinearColor(0.04f, 0.12f, 0.06f, 0.7f) : HudColors::Card));
-		Portrait(FVector2D(X + 24.f * S(), CY), 19.f * S(), PS, Accent, bDead);
+		const float PR = 21.f * S();
+		const FVector2D PC(X + PR + 2.f * S(), CY);
+		Portrait(PC, PR, PS, AccentFor(PS), bDead);
 		if (i == 0)
 		{
-			Crown(FVector2D(X + 24.f * S(), Y + 1.f * S()), 18.f * S());
+			Crown(FVector2D(PC.X + PR * 0.75f, CY - PR - 1.f * S()), 16.f * S());
 		}
+		const float NX = PC.X + PR + 12.f * S();
 		const FString Name = bLocal ? TEXT("Você") : PS->GetPlayerName();
-		Text(Name, X + 52.f * S(), Y + 9.f * S(), bDead ? HudColors::Dim : HudColors::White, 0.82f);
-		if (bDead)
+		const bool bBar = bLocal && !bDead;
+		Text(Name, NX, bBar ? CY - 9.f * S() : CY, bDead ? HudColors::Dim : HudColors::White, 0.98f, false, true);
+		if (bBar)
 		{
-			Text(TEXT("eliminado"), X + 52.f * S(), Y + 28.f * S(), HudColors::HealthLow, 0.58f, false, false, false);
+			const float Frac = Me->GetHealth() / FMath::Max(1.f, Me->GetMaxHealth());
+			Bar(NX, CY + 6.f * S(), 96.f * S(), 9.f * S(), Frac, HealthColor(Frac));
 		}
-		else
+		else if (bDead)
 		{
-			const float Frac = Pawn->GetHealth() / FMath::Max(1.f, Pawn->GetMaxHealth());
-			Bar(X + 52.f * S(), Y + 31.f * S(), 118.f * S(), 7.f * S(), Frac, HealthColor(Frac));
+			Text(TEXT("eliminado"), NX + Measure(Name, 0.98f).X + 8.f * S(), CY + 1.f * S(), HudColors::HealthLow, 0.55f, false, true, false);
 		}
-		const FString Rank = FString::Printf(TEXT("%dº"), i + 1);
-		const FVector2D RS = Measure(Rank, 1.05f);
-		Text(Rank, X + 26.f * S() + W - RS.X - 12.f * S(), CY, i == 0 ? HudColors::Cheese : FLinearColor(1.f, 0.92f, 0.7f), 1.05f, false, true);
 		if (bCarrier)
 		{
-			CheeseIcon(FVector2D(X + 26.f * S() + W - RS.X - 34.f * S(), CY), 10.f * S());
+			CheeseIcon(FVector2D(NX + Measure(Name, 0.98f).X + 18.f * S(), bBar ? CY - 9.f * S() : CY), 9.f * S());
+		}
+		const FString Rank = FString::Printf(TEXT("%dº"), i + 1);
+		const float RankScale = 1.38f;
+		const FVector2D RS = Measure(Rank, RankScale);
+		const float RankRight = X + (bExpanded ? 196.f : W / S() - 6.f) * S();
+		Text(Rank, RankRight - RS.X, CY, i == 0 ? FLinearColor(1.f, 0.84f, 0.2f) : FLinearColor(1.f, 0.97f, 0.9f), RankScale, false, true);
+		if (bExpanded)
+		{
+			Text(FString::FromInt(PS->Kills), X + 236.f * S(), CY, HudColors::White, 0.8f, true, true);
+			Text(FString::FromInt(PS->Deaths), X + 278.f * S(), CY, HudColors::Dim, 0.8f, true, true);
 		}
 		Y += RowH;
 	}
 }
-
 void ARatHUD::DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me)
 {
 	const float CX = Canvas->ClipX * 0.5f;
@@ -658,7 +682,83 @@ void ARatHUD::DrawWeapons(ARatCharacter* Me)
 	}
 }
 
-// --- minimapa ----------------------------------------------------------------
+void ARatHUD::EnsureMinimapCapture()
+{
+	// Fotografa a cozinha de cima (cor base, sem luz: fica limpo e legível), sem teto e sem o que está alto.
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (MinimapCaptureAt < 0.0)
+	{
+		MinimapCaptureAt = Now + 0.8; // espera texturas carregarem
+		return;
+	}
+	if (MinimapCaptures >= 2 || Now < MinimapCaptureAt)
+	{
+		return;
+	}
+	if (!MinimapRT)
+	{
+		MinimapRT = NewObject<UTextureRenderTarget2D>(this);
+		MinimapRT->RenderTargetFormat = RTF_RGBA8;
+		MinimapRT->ClearColor = FLinearColor::Black;
+		MinimapRT->InitAutoFormat(1024, 1024);
+		MinimapRT->UpdateResourceImmediate(true);
+	}
+	if (!MinimapCapture)
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		MinimapCenterW = MinimapRoom.GetCenter();
+		MinimapOrthoW = FMath::Max(MinimapRoom.GetSize().X, MinimapRoom.GetSize().Y) + 300.f;
+		MinimapCapture = GetWorld()->SpawnActor<ASceneCapture2D>(FVector(MinimapCenterW, 6000.f), FRotator(-90.f, 0.f, 0.f), P);
+		if (!MinimapCapture)
+		{
+			MinimapCaptures = 99;
+			return;
+		}
+		USceneCaptureComponent2D* SC = MinimapCapture->GetCaptureComponent2D();
+		SC->ProjectionType = ECameraProjectionMode::Orthographic;
+		SC->OrthoWidth = MinimapOrthoW;
+		SC->TextureTarget = MinimapRT;
+		SC->CaptureSource = ESceneCaptureSource::SCS_BaseColor;
+		SC->bCaptureEveryFrame = false;
+		SC->bCaptureOnMovement = false;
+		SC->ShowFlags.SetFog(false);
+		SC->ShowFlags.SetAtmosphere(false);
+		for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+		{
+			AActor* A = *It;
+			if (Cast<APawn>(A) || Cast<ACheese>(A))
+			{
+				SC->HiddenActors.Add(A);
+				continue;
+			}
+			if (Cast<AStaticMeshActor>(A))
+			{
+				const FBox B = A->GetComponentsBoundingBox();
+				if (B.IsValid && B.Min.Z > 1000.f)
+				{
+					SC->HiddenActors.Add(A); // teto, armários de parede, luminária
+				}
+			}
+		}
+	}
+	MinimapCapture->GetCaptureComponent2D()->CaptureScene();
+	++MinimapCaptures;
+	if (MinimapCaptures == 2 && FParse::Param(FCommandLine::Get(), TEXT("RatMinimapDump")))
+	{
+		FlushRenderingCommands();
+		TArray<FColor> Px;
+		if (FTextureRenderTargetResource* Res = MinimapRT->GameThread_GetRenderTargetResource(); Res && Res->ReadPixels(Px))
+		{
+			int64 Sum = 0;
+			for (const FColor& Cl : Px) { Sum += Cl.R + Cl.G + Cl.B; }
+			UE_LOG(LogTemp, Display, TEXT("[Minimap] captura %dx%d media=%.1f px0=%s pxMeio=%s ocultos=%d"), MinimapRT->SizeX, MinimapRT->SizeY,
+				Px.Num() ? Sum / (3.0 * Px.Num()) : 0.0, Px.Num() ? *Px[0].ToString() : TEXT("-"), Px.Num() ? *Px[Px.Num() / 2 + 512].ToString() : TEXT("-"),
+				MinimapCapture->GetCaptureComponent2D()->HiddenActors.Num());
+		}
+	}
+	MinimapCaptureAt = Now + 3.0; // uma segunda foto, já com tudo carregado
+}
 
 /** Recorta um polígono convexo pelo círculo (aproximado por um polígono regular). */
 static TArray<FVector2D> ClipToCircle(const TArray<FVector2D>& In, const FVector2D& C, float R, int32 Seg = 40)
@@ -718,7 +818,7 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 	}
 	const float R = 112.f * S();
 	const FVector2D C(Canvas->ClipX - R - 24.f * S(), Canvas->ClipY - R - 24.f * S());
-	const float Range = 2000.f; // cm visíveis no raio
+	const float Range = 1500.f; // cm visíveis no raio
 	const float Yaw = PlayerOwner->GetControlRotation().Yaw;
 	const FVector Me3 = Me->GetActorLocation();
 	auto ToMapRaw = [&](const FVector& P)
@@ -733,14 +833,13 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 		if (M.Size() > Max) { M = M.GetSafeNormal() * Max; }
 		return C + M;
 	};
+	auto ScreenToWorld = [&](const FVector2D& P)
+	{
+		const FVector2D M = (P - C) * (Range / R);
+		return Me3 + FVector(M.X, M.Y, 0.f).RotateAngleAxis(Yaw + 90.f, FVector::UpVector);
+	};
 
-	// moldura: sombra, aro creme, aro escuro, fundo azul-noite
-	Circle(C + FVector2D(2.f, 4.f) * S(), R + 8.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.3f), 48);
-	Circle(C, R + 7.f * S(), FLinearColor(0.96f, 0.91f, 0.8f, 0.95f), 48);
-	Circle(C, R + 3.f * S(), FLinearColor(0.12f, 0.09f, 0.07f, 1.f), 48);
-	Circle(C, R, FLinearColor(0.07f, 0.09f, 0.13f, 0.93f), 48);
-
-	// Planta da cozinha lida do próprio mapa, cacheada na primeira vez.
+	// Planta (móveis/buracos) lida do próprio mapa, cacheada na primeira vez.
 	if (!bMinimapCached)
 	{
 		bMinimapCached = true;
@@ -758,7 +857,6 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 			const FString MeshName = SMC->GetStaticMesh()->GetName();
 			if (MeshName == TEXT("Cube"))
 			{
-				// o piso: o cubo mais largo e baixo do mapa
 				const FVector Sz = B.GetSize();
 				const float Area = Sz.X * Sz.Y;
 				if (Sz.Z < 120.f && B.Max.Z < 60.f && Area > BestArea)
@@ -774,7 +872,7 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 			}
 			if (B.Min.Z > 200.f)
 			{
-				continue; // armários de parede (altos) não entram na planta do chão
+				continue;
 			}
 			MinimapBoxes.Add(FBox2D(FVector2D(B.Min), FVector2D(B.Max)));
 		}
@@ -782,65 +880,86 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 		{
 			MinimapHoles.Add(FVector2D(T->GetActorLocation()));
 		}
-		for (const FBox2D& Bx : MinimapBoxes)
-		{
-			UE_LOG(LogTemp, Verbose, TEXT("[Minimap] box %s"), *Bx.ToString());
-		}
-		UE_LOG(LogTemp, Display, TEXT("[Minimap] sala=%s moveis=%d buracos=%d"), *MinimapRoom.ToString(), MinimapBoxes.Num(), MinimapHoles.Num());
 	}
+	EnsureMinimapCapture();
+
+	// moldura fina clara + fundo escuro translúcido (como na referência)
+	Circle(C + FVector2D(1.f, 3.f) * S(), R + 6.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.35f), 56);
+	Circle(C, R + 4.f * S(), FLinearColor(0.02f, 0.02f, 0.03f, 0.85f), 56);
+	Circle(C, R + 2.5f * S(), FLinearColor(0.86f, 0.86f, 0.88f, 0.95f), 56);
+	Circle(C, R, FLinearColor(0.07f, 0.07f, 0.09f, 0.9f), 56);
+
+	// foto de cima, recortada no círculo e girando com a câmera
+	if (MinimapRT && MinimapRT->GetResource() && MinimapCaptures > 0)
+	{
+		auto UVOf = [&](const FVector& W)
+		{
+			// câmera olhando para baixo com yaw 0: topo da imagem = +X, direita = +Y
+			return FVector2D(0.5f + (W.Y - MinimapCenterW.Y) / MinimapOrthoW, 0.5f - (W.X - MinimapCenterW.X) / MinimapOrthoW);
+		};
+		const int32 Seg = 56;
+		const FLinearColor Tint(0.72f, 0.7f, 0.8f, 1.f);
+		TArray<FCanvasUVTri> List;
+		const FVector2D UV0 = UVOf(Me3);
+		for (int32 i = 0; i < Seg; ++i)
+		{
+			const float A0 = 2.f * PI * i / Seg, A1 = 2.f * PI * (i + 1) / Seg;
+			const FVector2D P1 = C + FVector2D(FMath::Cos(A0), FMath::Sin(A0)) * R;
+			const FVector2D P2 = C + FVector2D(FMath::Cos(A1), FMath::Sin(A1)) * R;
+			FCanvasUVTri T;
+			T.V0_Pos = C;  T.V0_UV = UV0;                   T.V0_Color = Tint;
+			T.V1_Pos = P1; T.V1_UV = UVOf(ScreenToWorld(P1)); T.V1_Color = Tint;
+			T.V2_Pos = P2; T.V2_UV = UVOf(ScreenToWorld(P2)); T.V2_Color = Tint;
+			List.Add(T);
+		}
+		FCanvasTriangleItem Item(List, MinimapRT->GetResource());
+		Item.BlendMode = SE_BLEND_Opaque; // a captura vem com alfa 0
+		Canvas->DrawItem(Item);
+	}
+	else
+	{
+		Circle(C, R, FLinearColor(0.16f, 0.17f, 0.2f, 0.9f), 56);
+	}
+	// escurece a borda (vinheta)
+	Ring(C, R, 14.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.28f), 56);
+	Ring(C, R, 6.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.3f), 56);
+
+	// brilho roxo em volta de você
+	const float Glow = 0.85f + 0.15f * FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f);
+	for (int32 k = 0; k < 6; ++k)
+	{
+		const float GR = (16.f + k * 9.f) * S() * Glow;
+		Circle(C + FVector2D(-3.f * S(), 2.f * S()), GR, FLinearColor(0.75f, 0.15f, 0.85f, 0.07f), 32);
+	}
+
+	// linhas brancas: paredes da sala e contorno dos móveis (estilo planta)
 	const float Clip = R - 1.f * S();
-	auto BoxPoly = [&](const FBox2D& Bx)
-	{
-		TArray<FVector2D> P = { ToMapRaw(FVector(Bx.Min.X, Bx.Min.Y, 0)), ToMapRaw(FVector(Bx.Max.X, Bx.Min.Y, 0)),
-			ToMapRaw(FVector(Bx.Max.X, Bx.Max.Y, 0)), ToMapRaw(FVector(Bx.Min.X, Bx.Max.Y, 0)) };
-		// garante sentido horário na tela (o recorte espera o mesmo sentido do círculo)
-		if (FVector2D::CrossProduct(P[1] - P[0], P[2] - P[0]) < 0.f) { Swap(P[1], P[3]); }
-		return ClipToCircle(P, C, Clip);
-	};
-	// piso + grade de lajotas
-	Poly(BoxPoly(MinimapRoom), FLinearColor(0.2f, 0.25f, 0.33f, 0.95f));
-	const float Tile = 450.f;
-	for (float GX = FMath::CeilToFloat(MinimapRoom.Min.X / Tile) * Tile; GX < MinimapRoom.Max.X; GX += Tile)
-	{
-		FVector2D A = ToMapRaw(FVector(GX, MinimapRoom.Min.Y, 0)), B = ToMapRaw(FVector(GX, MinimapRoom.Max.Y, 0));
-		if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f, 1.f, 1.f, 0.06f), 1.f);
-	}
-	for (float GY = FMath::CeilToFloat(MinimapRoom.Min.Y / Tile) * Tile; GY < MinimapRoom.Max.Y; GY += Tile)
-	{
-		FVector2D A = ToMapRaw(FVector(MinimapRoom.Min.X, GY, 0)), B = ToMapRaw(FVector(MinimapRoom.Max.X, GY, 0));
-		if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f, 1.f, 1.f, 0.06f), 1.f);
-	}
-	// móveis (com "sombra" para dar volume)
-	for (const FBox2D& Bx : MinimapBoxes)
-	{
-		// móveis em tom de madeira, translúcidos (dá para passar por baixo de mesa e bancada) + contorno claro
-		Poly(BoxPoly(Bx), FLinearColor(0.36f, 0.26f, 0.17f, 0.8f));
-		const FVector2D Cn[4] = { Bx.Min, FVector2D(Bx.Max.X, Bx.Min.Y), Bx.Max, FVector2D(Bx.Min.X, Bx.Max.Y) };
-		for (int32 k = 0; k < 4; ++k)
-		{
-			FVector2D A = ToMapRaw(FVector(Cn[k], 0)), B = ToMapRaw(FVector(Cn[(k + 1) % 4], 0));
-			if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(0.95f, 0.8f, 0.6f, 0.6f), 1.2f * S());
-		}
-	}
-	// paredes
 	const FVector2D RC[4] = { MinimapRoom.Min, FVector2D(MinimapRoom.Max.X, MinimapRoom.Min.Y), MinimapRoom.Max, FVector2D(MinimapRoom.Min.X, MinimapRoom.Max.Y) };
 	for (int32 i = 0; i < 4; ++i)
 	{
 		FVector2D A = ToMapRaw(FVector(RC[i], 0)), B = ToMapRaw(FVector(RC[(i + 1) % 4], 0));
-		if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(0.92f, 0.94f, 1.f, 0.7f), 2.5f * S());
+		if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f, 1.f, 1.f, 0.85f), 2.2f * S());
 	}
-	// buracos dos túneis
+	for (const FBox2D& Bx : MinimapBoxes)
+	{
+		const FVector2D Cn[4] = { Bx.Min, FVector2D(Bx.Max.X, Bx.Min.Y), Bx.Max, FVector2D(Bx.Min.X, Bx.Max.Y) };
+		for (int32 k = 0; k < 4; ++k)
+		{
+			FVector2D A = ToMapRaw(FVector(Cn[k], 0)), B = ToMapRaw(FVector(Cn[(k + 1) % 4], 0));
+			if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f, 1.f, 1.f, 0.42f), 1.2f * S());
+		}
+	}
 	for (const FVector2D& H : MinimapHoles)
 	{
 		const FVector2D P = ToMapRaw(FVector(H, 0));
 		if (FVector2D::Distance(P, C) < R - 6.f * S())
 		{
-			Circle(P, 5.f * S(), FLinearColor(0.85f, 0.75f, 0.55f, 0.9f), 14);
-			Circle(P, 3.3f * S(), FLinearColor(0.05f, 0.04f, 0.03f, 1.f), 14);
+			Ring(P, 4.5f * S(), 1.5f * S(), FLinearColor(1.f, 1.f, 1.f, 0.7f), 14);
+			Circle(P, 3.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.85f), 12);
 		}
 	}
 
-	// ratos visíveis (linha de visão) + portador sempre
+	// inimigos em vermelho (visíveis por linha de visão; o portador do queijo sempre)
 	const FVector CamLoc = PlayerOwner->PlayerCameraManager ? PlayerOwner->PlayerCameraManager->GetCameraLocation() : Me3;
 	for (ARatCharacter* Rat : TActorRange<ARatCharacter>(GetWorld()))
 	{
@@ -857,34 +976,32 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 		}
 		if (bShow)
 		{
-			const FVector2D P = ToMap(Rat->GetActorLocation(), 8.f * S());
-			Circle(P, 7.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.95f), 16);
-			Circle(P, 5.2f * S(), AccentFor(Rat->GetPlayerState<ARatPlayerState>()), 16);
+			const FVector2D P = ToMap(Rat->GetActorLocation(), 9.f * S());
+			Circle(P + FVector2D(0.5f, 1.5f) * S(), 8.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.4f), 18);
+			Circle(P, 8.f * S(), FLinearColor(1.f, 0.24f, 0.2f), 18);
+			Circle(P + FVector2D(-2.f, -2.5f) * S(), 3.f * S(), FLinearColor(1.f, 0.6f, 0.55f, 0.7f), 10);
 		}
 	}
+	// queijo amarelinho (bloco com furos)
 	if (GS->Cheese)
 	{
-		const FVector2D P = ToMap(GS->Cheese->GetActorLocation(), 10.f * S());
-		const float Pulse = 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 4.f);
-		Circle(P, (12.f + 5.f * Pulse) * S(), FLinearColor(1.f, 0.8f, 0.1f, 0.18f + 0.12f * Pulse), 20);
-		CheeseIcon(P, 9.f * S());
+		const FVector2D P = ToMap(GS->Cheese->GetActorLocation(), 13.f * S());
+		const float W = 22.f * S(), H = 17.f * S();
+		RoundPanel(P.X - W * 0.5f + 1.f * S(), P.Y - H * 0.5f + 2.f * S(), W, H, 4.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.4f));
+		RoundPanel(P.X - W * 0.5f, P.Y - H * 0.5f, W, H, 4.f * S(), FLinearColor(1.f, 0.66f, 0.05f));
+		RoundPanel(P.X - W * 0.5f, P.Y - H * 0.5f, W, H * 0.62f, 4.f * S(), FLinearColor(1.f, 0.86f, 0.2f));
+		Circle(P + FVector2D(-4.f, -1.f) * S(), 2.6f * S(), FLinearColor(0.85f, 0.5f, 0.02f), 10);
+		Circle(P + FVector2D(4.5f, 2.5f) * S(), 2.f * S(), FLinearColor(0.85f, 0.5f, 0.02f), 10);
+		Circle(P + FVector2D(2.f, -4.f) * S(), 1.6f * S(), FLinearColor(0.85f, 0.5f, 0.02f), 8);
 	}
-	// você: cone de visão + seta
+	// você: seta branca (apontando para onde a câmera olha)
 	{
-		TArray<FVector2D> Cone = { C };
-		for (int32 i = 0; i <= 8; ++i)
-		{
-			const float A = FMath::DegreesToRadians(-90.f - 38.f + 76.f * i / 8.f);
-			Cone.Add(C + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R * 0.6f);
-		}
-		Poly(Cone, FLinearColor(1.f, 1.f, 1.f, 0.1f));
-		const float A = 10.f * S();
-		Triangle(C + FVector2D(0, -A * 1.3f), C + FVector2D(-A * 0.95f, A), C + FVector2D(A * 0.95f, A), FLinearColor(0.f, 0.f, 0.f, 0.6f));
-		Triangle(C + FVector2D(0, -A), C + FVector2D(-A * 0.7f, A * 0.75f), C + FVector2D(0, A * 0.35f), FLinearColor::White);
-		Triangle(C + FVector2D(0, -A), C + FVector2D(0, A * 0.35f), C + FVector2D(A * 0.7f, A * 0.75f), FLinearColor(0.85f, 0.88f, 0.92f));
+		const float A = 11.f * S();
+		Triangle(C + FVector2D(0, -A * 1.25f), C + FVector2D(-A * 1.0f, A * 1.05f), C + FVector2D(A * 1.0f, A * 1.05f), FLinearColor(0.f, 0.f, 0.f, 0.55f));
+		Triangle(C + FVector2D(0, -A), C + FVector2D(-A * 0.78f, A * 0.8f), C + FVector2D(0, A * 0.32f), FLinearColor::White);
+		Triangle(C + FVector2D(0, -A), C + FVector2D(0, A * 0.32f), C + FVector2D(A * 0.78f, A * 0.8f), FLinearColor(0.82f, 0.84f, 0.9f));
 	}
 }
-
 void ARatHUD::DrawCrosshair(ARatCharacter* Me)
 {
 	if (!Me || Me->IsDead())

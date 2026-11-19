@@ -12,7 +12,7 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		// projétil reto e veloz. Forte de perto/média, fraca de longe.
 		S.DisplayName = LOCTEXT("CapBlaster", "Lançador de Tampinhas");
 		S.Description = LOCTEXT("CapBlasterDesc", "Rajada de 3 tampinhas. Rápido e dispersivo: ótimo de perto.");
-		S.Damage = 11.f;
+		S.Damage = 9.f;
 		S.ProjectileSpeed = 5200.f;
 		S.ProjectileGravityScale = 0.08f;
 		S.MaxRange = 2600.f;
@@ -30,10 +30,10 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 
 	case ERatWeaponType::Slingshot:
 	default:
-		// Rolha pesada com arco: 3 acertos eliminam. Precisa, cadência moderada.
+		// Rolha pesada com arco: 4 acertos eliminam (120 de vida). Precisa, cadência moderada.
 		S.DisplayName = LOCTEXT("Slingshot", "Estilingue de Rolhas");
 		S.Description = LOCTEXT("SlingshotDesc", "Rolhas pesadas com arco. Preciso a média distância.");
-		S.Damage = 34.f;
+		S.Damage = 30.f;
 		S.ProjectileSpeed = 3600.f;
 		S.ProjectileGravityScale = 0.35f;
 		S.MaxRange = 4500.f;

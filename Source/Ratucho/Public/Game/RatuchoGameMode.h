@@ -30,7 +30,7 @@ public:
 	// --- Parâmetros (Config/DefaultGame.ini ou Blueprint) --------------------
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Ratucho|Round") float RoundDuration = 120.f;
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Ratucho|Round") float WarmupDuration = 3.f;
-	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Ratucho|Round") float RespawnDelay = 3.f;
+	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Ratucho|Round") float RespawnDelay = 4.f;
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Ratucho|Round") float RespawnInvulnerability = 2.5f;
 	/** Limite técnico inicial de bots (medido; ver docs/BALANCE.md). */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadOnly, Category = "Ratucho|Bots") int32 MaxBots = 7;

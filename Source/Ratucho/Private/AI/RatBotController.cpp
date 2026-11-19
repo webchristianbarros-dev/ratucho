@@ -435,7 +435,7 @@ void ARatBotController::HandleCombat(ARatCharacter* Target, float DeltaSeconds)
 	if (Now >= NextAimAdjust)
 	{
 		NextAimAdjust = Now + 0.4;
-		const float ErrDeg = Profile.AimErrorDegrees * (0.6f + Dist / 3000.f) * (Target->GetVelocity().Size2D() > 300.f ? 1.4f : 1.f);
+		const float ErrDeg = Profile.AimErrorDegrees * 1.4f * (0.6f + Dist / 3000.f) * (Target->GetVelocity().Size2D() > 300.f ? 1.4f : 1.f);
 		AimOffset = FMath::VRand() * FMath::Tan(FMath::DegreesToRadians(ErrDeg)) * Dist;
 	}
 	const float Time = Dist / FMath::Max(1.f, Stats.ProjectileSpeed);

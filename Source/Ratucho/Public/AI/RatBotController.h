@@ -51,7 +51,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Ratucho|Bot") float HearingRange = 650.f;
 	UPROPERTY(EditAnywhere, Category = "Ratucho|Bot") float MemorySeconds = 4.f;
 	/** Tempo de reação antes do primeiro tiro num alvo recém-visto (s). */
-	UPROPERTY(EditAnywhere, Category = "Ratucho|Bot") float ReactionTime = 0.35f;
+	UPROPERTY(EditAnywhere, Category = "Ratucho|Bot") float ReactionTime = 0.55f;
 
 	virtual void Tick(float DeltaSeconds) override;
 

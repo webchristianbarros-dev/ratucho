@@ -28,17 +28,17 @@ Todos os valores são `UPROPERTY` editáveis e podem ser ajustados em Blueprint 
 |---|---|---|
 | Duração | 120 s | `RoundDuration` |
 | Preparação | 3 s | Sem tiros e sem queijo, mas já dá para se mover |
-| Respawn | 3 s | `RespawnDelay` |
+| Respawn | 4 s | `RespawnDelay` (era 3 s; partida estava letal demais depois da correção da mira) |
 | Invulnerabilidade pós-respawn | 2,5 s | O rato pisca e o HUD mostra "PROTEGIDO" |
 | Bots | padrão 5, **máximo 7** | Limite inicial conservador. Medido com 6 bots + 2 processos de jogo: ~50 FPS no editor-game. Revisar com o build empacotado. |
 | Distância mínima do respawn a inimigos | 9 m | Também penaliza pontos com linha de visão de inimigos e perto do portador |
-| Vida | 100 | `MaxHealth` |
+| Vida | 120 | `MaxHealth` |
 
 ## Armas (`RatuchoDefaults::MakeWeaponStats`, editáveis no componente `Weapon`)
 | | Estilingue de Rolhas | Lançador de Tampinhas |
 |---|---|---|
 | Papel | preciso, média/longa distância | rajada, curta/média distância |
-| Dano | 34 por rolha (3 acertos eliminam) | 11 por tampinha × 3 por rajada |
+| Dano | 30 por rolha (4 acertos eliminam) | 9 por tampinha × 3 por rajada (≈5 rajadas). Bots: reação 0,55 s e erro de mira ×1,4 |
 | Cadência | 0,62 s | 0,5 s entre rajadas (0,075 s entre tiros) |
 | Pente / recarga | 6 / 1,6 s | 18 (6 rajadas) / 2,0 s |
 | Projétil | 3600 cm/s, gravidade 0,35 (arco visível) | 5200 cm/s, gravidade 0,08 (reto) |

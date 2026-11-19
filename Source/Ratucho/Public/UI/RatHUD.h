@@ -32,7 +32,7 @@ public:
 	virtual void DrawHUD() override;
 
 private:
-	void DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me);
+	void DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me, bool bExpanded);
 	void DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me);
 	void DrawStatusCard(ARatCharacter* Me);
 	void DrawWeapons(ARatCharacter* Me);
@@ -83,6 +83,15 @@ private:
 	ERatMatchPhase LastPhase = ERatMatchPhase::Warmup;
 	int32 LastCountdown = -1;
 	bool bPhaseInit = false;
+
+	// vista de cima real da cozinha (capturada uma vez, sem o teto)
+	void EnsureMinimapCapture();
+	UPROPERTY(Transient) TObjectPtr<class UTextureRenderTarget2D> MinimapRT;
+	UPROPERTY(Transient) TObjectPtr<class ASceneCapture2D> MinimapCapture;
+	float MinimapOrthoW = 4000.f;
+	FVector2D MinimapCenterW = FVector2D::ZeroVector;
+	double MinimapCaptureAt = -1.0;
+	int32 MinimapCaptures = 0;
 
 	// planta do minimapa (lida do mapa uma vez)
 	bool bMinimapCached = false;

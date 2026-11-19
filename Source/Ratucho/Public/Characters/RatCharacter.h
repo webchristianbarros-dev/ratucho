@@ -81,7 +81,7 @@ public:
 
 	// --- Parâmetros ------------------------------------------------------------
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Health", meta = (ClampMin = "1"))
-	float MaxHealth = 100.f;
+	float MaxHealth = 120.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Camera")
 	float LookSensitivity = 1.f;

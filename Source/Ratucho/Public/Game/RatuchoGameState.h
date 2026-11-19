@@ -48,7 +48,7 @@ public:
 	float RoundDuration = 120.f;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")
-	float RespawnDelay = 3.f;
+	float RespawnDelay = 4.f;
 
 	/** Local (não replicado): quem eliminou o jogador desta máquina por último. */
 	FString LocalKilledBy;
