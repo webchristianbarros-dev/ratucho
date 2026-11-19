@@ -45,10 +45,18 @@ ACheese::ACheese()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	// Cubo de queijo com furos (Tripo, ~45 cm, origem na base). Base no chão: desce o raio da colisão.
 	// Se o asset novo não existir, cai para a cunha antiga do Blender.
+	// RATAZANA: o gorgonzola (modelo próprio, 50 cm, origem na base) é o queijo da partida.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Gorgonzola(TEXT("/Game/Ratucho/Assets/Ratazana/SM_Gorgonzola.SM_Gorgonzola"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CheeseCube(TEXT("/Game/Ratucho/Assets/Props/SM_CheeseCube.SM_CheeseCube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CheeseArt(TEXT("/Game/Ratucho/Assets/Props/SM_Cheese.SM_Cheese"));
 	float ArtScale = 2.2f;
-	if (CheeseCube.Succeeded())
+	if (Gorgonzola.Succeeded())
+	{
+		Mesh->SetStaticMesh(Gorgonzola.Object);
+		bArtMesh = true;
+		ArtScale = 1.0f;
+	}
+	else if (CheeseCube.Succeeded())
 	{
 		Mesh->SetStaticMesh(CheeseCube.Object);
 		bArtMesh = true;
@@ -384,7 +392,8 @@ void ACheese::Tick(float DeltaSeconds)
 	TickCosmeticTrail(DeltaSeconds);
 	Beam->SetWorldRotation(FRotator::ZeroRotator);
 	// quem carrega não vê o próprio facho (ficaria na frente da câmera); os outros veem
-	Beam->SetVisibility(!(Carrier && Carrier->IsLocallyControlled()));
+	// (HiddenInGame: a visibilidade do rato é propagada aos anexos e reativaria o facho a cada quadro)
+	Beam->SetHiddenInGame(Carrier && Carrier->IsLocallyControlled());
 	if (IsFree())
 	{
 		VisualRoot->SetRelativeLocation(FVector(0.f, 0.f, 8.f + FMath::Sin(BobTime * 3.f) * 6.f));
