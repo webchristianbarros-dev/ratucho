@@ -1,6 +1,7 @@
 #include "Player/RatPlayerController.h"
 
 #include "AI/RatCat.h"
+#include "Gameplay/RatVehicle.h"
 #include "Characters/RatCharacter.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Characters/RatMovementComponent.h"
@@ -321,6 +322,7 @@ void ARatPlayerController::PlayerTick(float DeltaTime)
 void ARatPlayerController::RatAutoMove(int32 Mode)
 {
 	AutoMoveMode = Mode;
+	AutoStartTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	AutoMoveTime = 0.f;
 	UE_LOG(LogRatucho, Display, TEXT("RatAutoMove %d"), Mode);
 	if (Mode == 0)
@@ -392,6 +394,50 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			{
 				UE_LOG(LogRatucho, Display, TEXT("[Tunnel] fora de qualquer buraco em %s"), *Rat->GetActorLocation().ToCompactString());
 			}
+		}
+		return;
+	}
+	if (AutoMoveMode == 15)
+	{
+		// Test drive: a cada 9 s entra num veículo diferente (skate, patinete, iogurte, lata) e dirige em zigue-zague.
+		if (HasAuthority())
+		{
+			TArray<ARatVehicle*> Vs;
+			for (ARatVehicle* V : TActorRange<ARatVehicle>(GetWorld())) { Vs.Add(V); }
+			Vs.Sort([](const ARatVehicle& A, const ARatVehicle& B) { return A.GetType() < B.GetType(); });
+			const double T = GetWorld()->GetTimeSeconds() - AutoStartTime;
+			int32 StartIdx = 0;
+			FParse::Value(FCommandLine::Get(), TEXT("RatVehStart="), StartIdx);
+			const int32 Idx = Vs.Num() ? ((static_cast<int32>(T / 9.0) + StartIdx) % Vs.Num()) : -1;
+			ARatVehicle* Want = Vs.IsValidIndex(Idx) ? Vs[Idx] : nullptr;
+			ARatVehicle* Cur = Rat->GetDrivenVehicle();
+			if (Cur && Cur != Want)
+			{
+				Cur->ServerExit(false);
+				Cur = nullptr;
+			}
+			if (!Cur && Want && !Rat->IsDead())
+			{
+				Rat->SetActorLocation(Want->GetActorLocation() - Want->GetActorRightVector() * 140.f + FVector(0.f, 0.f, 60.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Want->ServerEnter(Rat);
+				Cur = Rat->GetDrivenVehicle();
+			}
+			if (Cur)
+			{
+				const float Phase = static_cast<float>(FMath::Fmod(T, 9.0));
+				Cur->SetDriveInput(FVector2D(FMath::Sin(Phase * 1.3f) * 0.8f, Phase < 7.f ? 1.f : -0.6f));
+				Cur->SetBoost(Phase > 3.f && Phase < 3.3f);
+				if (FMath::Fmod(Phase, 3.f) < 0.05f) { Cur->ServerJump(); }
+				if (FMath::Fmod(T, 1.0) < GetWorld()->GetDeltaSeconds())
+				{
+					UE_LOG(LogRatucho, Display, TEXT("[VehTest] %s vel=%.0f vida=%.0f%% pos=%s"), *Cur->GetDisplayName().ToString(), Cur->GetSpeed(), Cur->GetHealthFrac() * 100.f, *Cur->GetActorLocation().ToCompactString());
+				}
+			}
+		}
+		if (const ARatVehicle* Cur = Rat->GetDrivenVehicle())
+		{
+			const FRotator Want(-16.f, Cur->GetActorRotation().Yaw + 25.f, 0.f);
+			SetControlRotation(FMath::RInterpTo(GetControlRotation(), Want, GetWorld()->GetDeltaSeconds(), 4.f));
 		}
 		return;
 	}

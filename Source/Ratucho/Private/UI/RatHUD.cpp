@@ -23,6 +23,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Game/RatuchoGameState.h"
 #include "Gameplay/Cheese.h"
+#include "Gameplay/RatVehicle.h"
 #include "Player/RatPlayerController.h"
 #include "Player/RatPlayerState.h"
 #include "Rendering/SlateRenderer.h"
@@ -1048,6 +1049,20 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 			Circle(P + FVector2D(-2.f, -2.5f) * S(), 3.f * S(), FLinearColor(1.f, 0.6f, 0.55f, 0.7f), 10);
 		}
 	}
+	// veículos livres: quadradinho azul com rodas
+	for (const ARatVehicle* V : TActorRange<ARatVehicle>(GetWorld()))
+	{
+		if (V->IsBroken() || V->GetDriver())
+		{
+			continue;
+		}
+		const FVector2D P = ToMap(V->GetActorLocation(), 10.f * S());
+		const float W = 15.f * S(), H = 9.f * S();
+		RoundPanel(P.X - W * 0.5f + 1.f * S(), P.Y - H * 0.5f + 1.5f * S(), W, H, 3.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.4f));
+		RoundPanel(P.X - W * 0.5f, P.Y - H * 0.5f, W, H, 3.f * S(), FLinearColor(0.25f, 0.6f, 1.f));
+		Circle(P + FVector2D(-W * 0.3f, H * 0.55f), 2.4f * S(), FLinearColor(0.1f, 0.1f, 0.12f), 8);
+		Circle(P + FVector2D(W * 0.3f, H * 0.55f), 2.4f * S(), FLinearColor(0.1f, 0.1f, 0.12f), 8);
+	}
 	// gato: cabeça laranja com orelhas (sempre visível; pisca quando está caçando)
 	for (const ARatCat* Cat : TActorRange<ARatCat>(GetWorld()))
 	{
@@ -1445,7 +1460,38 @@ void ARatHUD::DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me)
 	const float Y = Canvas->ClipY - 200.f * S();
 	FString Hint;
 	FLinearColor HintColor = HudColors::Cheese;
-	if (const ACheese* Cheese = GS->Cheese; Cheese && Cheese->IsFree() &&
+	if (const ARatVehicle* Veh = Me->GetDrivenVehicle())
+	{
+		// painel do veículo: nome, vida do carro, turbo e comandos
+		const FRatVehicleSpec& VS = Veh->GetSpec();
+		const float PW = 420.f * S(), PH = 64.f * S();
+		// à direita, acima do minimapa (no centro cobriria o próprio rato)
+		const float PX = Canvas->ClipX - PW - 16.f * S(), PY = Canvas->ClipY - 330.f * S() - PH;
+		Pill(PX, PY, PW, PH, FLinearColor(0.08f, 0.05f, 0.03f, 0.78f), FLinearColor(1.f, 0.75f, 0.3f, 0.35f));
+		Text(Veh->GetDisplayName().ToString().ToUpper(), PX + 18.f * S(), PY + 17.f * S(), HudColors::Cheese, 0.72f, false, true);
+		Text(FString::Printf(TEXT("%.0f km/h"), FMath::Abs(Veh->GetSpeed()) * 0.036f), PX + PW - 18.f * S() - Measure(TEXT("00 km/h"), 0.62f).X, PY + 17.f * S(), HudColors::White, 0.62f, false, true);
+		const float Frac = Veh->GetHealthFrac();
+		Bar(PX + 18.f * S(), PY + 32.f * S(), VS.bHasBoost ? PW * 0.5f : PW - 36.f * S(), 9.f * S(), Frac, HealthColor(Frac));
+		if (VS.bHasBoost)
+		{
+			const float BF = Veh->GetBoostFrac();
+			Bar(PX + PW * 0.5f + 34.f * S(), PY + 32.f * S(), PW * 0.5f - 52.f * S(), 9.f * S(), BF, BF >= 1.f ? FLinearColor(0.35f, 0.8f, 1.f) : FLinearColor(0.25f, 0.4f, 0.55f));
+			Text(TEXT("TURBO"), PX + PW * 0.5f + 8.f * S(), PY + 36.f * S(), HudColors::Dim, 0.42f, true, true, false);
+		}
+		FString Keys = TEXT("W/S acelerar  •  A/D virar  •  E sair");
+		if (VS.bCanJump) { Keys += TEXT("  •  Espaço ollie"); }
+		if (VS.bHasBoost) { Keys += TEXT("  •  Shift turbo"); }
+		Text(Keys, PX + PW * 0.5f, PY + PH - 12.f * S(), FLinearColor(1.f, 0.92f, 0.78f, 0.85f), 0.5f, true, true, false);
+		return;
+	}
+	const ACheese* NearCheese = GS->Cheese;
+	const bool bCheeseInReach = NearCheese && NearCheese->IsFree() && FVector::Dist(Me->GetActorLocation(), NearCheese->GetActorLocation()) <= NearCheese->PickupRange;
+	if (const ARatVehicle* Free = bCheeseInReach ? nullptr : Me->FindEnterableVehicle())
+	{
+		Hint = FString::Printf(TEXT("[E]  Dirigir %s"), *Free->GetDisplayName().ToString());
+		HintColor = FLinearColor(0.6f, 0.9f, 1.f);
+	}
+	else if (const ACheese* Cheese = GS->Cheese; Cheese && Cheese->IsFree() &&
 		FVector::Dist(Me->GetActorLocation(), Cheese->GetActorLocation()) <= Cheese->PickupRange)
 	{
 		Hint = TEXT("[E]  Pegar o queijo");

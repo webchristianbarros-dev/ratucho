@@ -104,4 +104,5 @@ private:
 	float AutoMoveTime = 0.f;
 	float AutoMoveLogTimer = 0.f;
 	bool bAutoPlaced = false;
+	double AutoStartTime = 0.0;
 };

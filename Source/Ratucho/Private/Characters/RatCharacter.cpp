@@ -3,6 +3,7 @@
 #include "AI/RatBotController.h"
 #include "Camera/CameraComponent.h"
 #include "Characters/RatMovementComponent.h"
+#include "Gameplay/RatVehicle.h"
 #include "Characters/RatPuppetComponent.h"
 #include "Combat/RatWeaponComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -132,6 +133,7 @@ void ARatCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(ARatCharacter, Health);
 	DOREPLIFETIME(ARatCharacter, bIsDead);
 	DOREPLIFETIME(ARatCharacter, InvulnerableUntil);
+	DOREPLIFETIME(ARatCharacter, DrivenVehicle);
 }
 
 void ARatCharacter::BeginPlay()
@@ -144,6 +146,10 @@ void ARatCharacter::BeginPlay()
 
 void ARatCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (HasAuthority() && DrivenVehicle)
+	{
+		DrivenVehicle->ServerExit(false); // rato destruído dirigindo (nova rodada/desconexão): libera o veículo
+	}
 	// Portador destruído (desconexão, troca de mapa): o queijo cai onde ele estava.
 	if (HasAuthority() && bCarryingCheese)
 	{
@@ -279,6 +285,10 @@ void ARatCharacter::Die(AController* Killer)
 		return;
 	}
 	bIsDead = true;
+	if (DrivenVehicle)
+	{
+		DrivenVehicle->ServerExit(false);
+	}
 
 	if (bCarryingCheese)
 	{
@@ -338,6 +348,12 @@ void ARatCharacter::ServerInteract_Implementation()
 	{
 		return;
 	}
+	// Dirigindo: E sai do veículo.
+	if (DrivenVehicle)
+	{
+		DrivenVehicle->ServerExit(false);
+		return;
+	}
 	// Dentro de um buraco de rato: atravessa os móveis por dentro até o próximo buraco.
 	if (ARatTunnel* Tunnel = GetOverlappingTunnel())
 	{
@@ -346,10 +362,104 @@ void ARatCharacter::ServerInteract_Implementation()
 			return;
 		}
 	}
-	if (ACheese* Cheese = FindCheese())
+	ACheese* Cheese = FindCheese();
+	if (Cheese && Cheese->IsFree() && FVector::Dist(Cheese->GetActorLocation(), GetActorLocation()) <= Cheese->PickupRange)
 	{
 		Cheese->TryPickup(this, true); // servidor valida alcance, posse única e fase
+		return;
 	}
+	// Perto de um veículo livre: entra e dirige.
+	if (ARatVehicle* Vehicle = FindEnterableVehicle())
+	{
+		Vehicle->ServerEnter(this);
+		return;
+	}
+	if (Cheese)
+	{
+		Cheese->TryPickup(this, true);
+	}
+}
+
+ARatVehicle* ARatCharacter::FindEnterableVehicle() const
+{
+	ARatVehicle* Best = nullptr;
+	float BestD = MAX_flt;
+	for (ARatVehicle* V : TActorRange<ARatVehicle>(GetWorld()))
+	{
+		if (V->CanEnter(this))
+		{
+			const float D = FVector::DistSquared(V->GetActorLocation(), GetActorLocation());
+			if (D < BestD) { BestD = D; Best = V; }
+		}
+	}
+	return Best;
+}
+
+void ARatCharacter::SetDrivenVehicle(ARatVehicle* Vehicle)
+{
+	DrivenVehicle = Vehicle;
+	ApplyDrivingState();
+}
+
+void ARatCharacter::OnRep_DrivenVehicle()
+{
+	ApplyDrivingState();
+}
+
+void ARatCharacter::ApplyDrivingState()
+{
+	if (!RatMovement)
+	{
+		return;
+	}
+	if (DrivenVehicle)
+	{
+		// no assento: o movimento do rato para (o veículo o carrega); continua levando tiro e segurando o queijo
+		RatMovement->StopMovementImmediately();
+		RatMovement->DisableMovement();
+		RatMovement->SetComponentTickEnabled(false);
+		RatMovement->SetSprinting(false);
+		if (CameraBoom) { CameraBoom->TargetArmLength = 330.f; } // câmera mais longe para ver o veículo
+	}
+	else
+	{
+		if (CameraBoom) { CameraBoom->TargetArmLength = 200.f; }
+		RatMovement->SetComponentTickEnabled(true);
+		if (!bIsDead)
+		{
+			RatMovement->SetMovementMode(MOVE_Falling);
+		}
+	}
+	LastDriveInput = FVector2D(99.f, 99.f);
+}
+
+void ARatCharacter::SendDriveInput(const FVector2D& Input)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!Input.Equals(LastDriveInput, 0.02f) || Now - LastDriveSend > 0.15)
+	{
+		LastDriveInput = Input;
+		LastDriveSend = Now;
+		ServerDriveInput(Input);
+	}
+}
+
+void ARatCharacter::ServerDriveInput_Implementation(FVector2D Input)
+{
+	if (DrivenVehicle)
+	{
+		DrivenVehicle->SetDriveInput(Input);
+	}
+}
+
+void ARatCharacter::ServerVehicleJump_Implementation()
+{
+	if (DrivenVehicle) { DrivenVehicle->ServerJump(); }
+}
+
+void ARatCharacter::ServerVehicleBoost_Implementation(bool bOn)
+{
+	if (DrivenVehicle) { DrivenVehicle->SetBoost(bOn); }
 }
 
 ARatTunnel* ARatCharacter::GetOverlappingTunnel() const
@@ -568,6 +678,7 @@ void ARatCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 	}
 	const FRatInputActions& A = PC->GetInputActions();
 	EIC->BindAction(A.Move, ETriggerEvent::Triggered, this, &ARatCharacter::Input_Move);
+	EIC->BindAction(A.Move, ETriggerEvent::Completed, this, &ARatCharacter::Input_MoveCompleted);
 	EIC->BindAction(A.Look, ETriggerEvent::Triggered, this, &ARatCharacter::Input_Look);
 	EIC->BindAction(A.Jump, ETriggerEvent::Started, this, &ARatCharacter::Input_JumpStarted);
 	EIC->BindAction(A.Jump, ETriggerEvent::Completed, this, &ARatCharacter::Input_JumpCompleted);
@@ -592,6 +703,11 @@ void ARatCharacter::Input_Move(const FInputActionValue& Value)
 	{
 		return;
 	}
+	if (DrivenVehicle)
+	{
+		SendDriveInput(V); // W/S acelerador, A/D volante
+		return;
+	}
 	const FRotator Yaw(0.f, Controller->GetControlRotation().Yaw, 0.f);
 	AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::X), V.Y);
 	AddMovementInput(FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y), V.X);
@@ -604,9 +720,10 @@ void ARatCharacter::Input_Look(const FInputActionValue& Value)
 	AddControllerPitchInput(V.Y);
 }
 
-void ARatCharacter::Input_SprintStarted(const FInputActionValue&)   { if (RatMovement) { RatMovement->SetSprinting(true); } }
-void ARatCharacter::Input_SprintCompleted(const FInputActionValue&) { if (RatMovement) { RatMovement->SetSprinting(false); } }
-void ARatCharacter::Input_JumpStarted(const FInputActionValue&)     { if (!bIsDead) { Jump(); } }
+void ARatCharacter::Input_SprintStarted(const FInputActionValue&)   { if (DrivenVehicle) { ServerVehicleBoost(true); return; } if (RatMovement) { RatMovement->SetSprinting(true); } }
+void ARatCharacter::Input_SprintCompleted(const FInputActionValue&) { if (DrivenVehicle) { ServerVehicleBoost(false); return; } if (RatMovement) { RatMovement->SetSprinting(false); } }
+void ARatCharacter::Input_MoveCompleted(const FInputActionValue&)   { if (DrivenVehicle) { SendDriveInput(FVector2D::ZeroVector); } }
+void ARatCharacter::Input_JumpStarted(const FInputActionValue&)     { if (DrivenVehicle) { ServerVehicleJump(); return; } if (!bIsDead) { Jump(); } }
 void ARatCharacter::Input_JumpCompleted(const FInputActionValue&)   { StopJumping(); }
 void ARatCharacter::Input_FireStarted(const FInputActionValue&)     { if (Weapon) { Weapon->SetTriggerHeld(true); } }
 void ARatCharacter::Input_FireCompleted(const FInputActionValue&)   { if (Weapon) { Weapon->SetTriggerHeld(false); } }

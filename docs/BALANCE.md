@@ -88,3 +88,17 @@ Percepção: visão de 38 m com cone de 150° e linha de visão, "audição" a 6
 | Desiste | 9 s de perseguição ou 2,5 s sem ver o rato | |
 | Susto | 120 de dano de tiros | foge por 4 s; tiro isolado faz ele ir atrás de quem atirou |
 | Teste | `?Cat=0` desliga o gato; `RatAutoMove 14` segue o gato com a câmera | ~6 pegas a cada 90 s com 6 ratos |
+
+## Veículos (ARatVehicle, `Source/Ratucho/Private/Gameplay/RatVehicle.cpp`)
+E entra/sai; W/S acelera e freia/dá ré; A/D vira (vira mais rápido em velocidade). O rato continua sendo ele: leva tiro, segura o queijo, pode ser pego pelo gato e atira de cima do veículo.
+| Veículo | Vel. máx. | Acel. | Curva | Aderência | Vida | Atropelo | Especial |
+|---|---|---|---|---|---|---|---|
+| Skate | 1450 | 950 | 120°/s | 0,35 (derrapa) | 60 | 22 | Espaço = ollie |
+| Patinete | 1200 | 1150 | 165°/s | 0,8 | 80 | 28 | Shift = turbo |
+| Carrinho de Iogurte | 950 | 720 | 100°/s | 0,9 | 170 | 45 | resistente |
+| Lata Turbo | 1080 | 820 | 105°/s | 0,85 | 220 | 60 | Shift = turbo |
+- Turbo: 1,4x a velocidade por 1,5 s, recarrega em 6 s.
+- Portador do queijo dirige a 85% da velocidade.
+- Atropelo: acima de 320 cm/s; dano = atropelo × (velocidade/máx.), arremessa o rato.
+- Batida forte em parede (acima de 900 cm/s de impacto) machuca o veículo; tiros também. Com vida 0 quebra, arremessa o motorista e volta à vaga em 20 s.
+- Os 4 estacionam espalhados no chão livre a cada partida e voltam à vaga numa nova rodada. `?Vehicles=0` desliga; `RatAutoMove 15` faz um test drive (`-RatVehStart=N`).

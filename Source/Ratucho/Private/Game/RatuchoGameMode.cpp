@@ -9,6 +9,7 @@
 #include "EngineUtils.h"
 #include "Game/RatuchoGameState.h"
 #include "Gameplay/Cheese.h"
+#include "Gameplay/RatVehicle.h"
 #include "Kismet/GameplayStatics.h"
 #include "Player/RatPlayerController.h"
 #include "Player/RatPlayerState.h"
@@ -49,6 +50,7 @@ void ARatuchoGameMode::InitGame(const FString& MapName, const FString& Options, 
 	AutoRestartDelay = FMath::Max(0, UGameplayStatics::GetIntOption(Options, TEXT("AutoRestart"), 0));
 	bLogBots = UGameplayStatics::GetIntOption(Options, TEXT("BotLog"), 0) != 0;
 	bSpawnCat = UGameplayStatics::GetIntOption(Options, TEXT("Cat"), 1) != 0;
+	bSpawnVehicles = UGameplayStatics::GetIntOption(Options, TEXT("Vehicles"), 1) != 0;
 	UE_LOG(LogRatucho, Display, TEXT("InitGame %s: Bots=%d (max %d) HostWeapon=%d"), *MapName, RequestedBots, MaxBots, static_cast<int32>(HostWeapon));
 }
 
@@ -98,6 +100,10 @@ void ARatuchoGameMode::StartPlay()
 		FActorSpawnParameters CatParams;
 		CatParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Cat = GetWorld()->SpawnActor<ARatCat>(ARatCat::StaticClass(), FVector(0.f, 0.f, 400.f), FRotator::ZeroRotator, CatParams);
+	}
+	if (bSpawnVehicles)
+	{
+		SpawnVehicles();
 	}
 	GetWorldTimerManager().SetTimer(MatchTimer, this, &ARatuchoGameMode::TickMatch, 0.1f, true);
 }
@@ -269,10 +275,69 @@ void ARatuchoGameMode::RestartRound()
 	{
 		Cat->ResetForRound();
 	}
+	for (ARatVehicle* V : Vehicles)
+	{
+		if (V) { V->ResetToHome(); }
+	}
 	GS->RoundNumber++;
 	GS->Phase = ERatMatchPhase::Warmup;
 	GS->PhaseEndServerTime = GS->GetServerWorldTimeSeconds() + WarmupDuration;
 	GS->MulticastAnnouncement(TEXT("Nova rodada! Prepare-se..."));
+}
+
+void ARatuchoGameMode::SpawnVehicles()
+{
+	// pontos livres do chão (os mesmos que o gato usa); sem gato, usa os pontos de nascimento
+	TArray<FVector> Free;
+	float FloorZ = 0.f;
+	if (Cat)
+	{
+		Cat->GetFloorPoints(Free);
+		FloorZ = Cat->GetFloorZ();
+	}
+	if (Free.Num() == 0)
+	{
+		for (ARatSpawnPoint* P : TActorRange<ARatSpawnPoint>(GetWorld()))
+		{
+			Free.Add(P->GetActorLocation());
+		}
+		FloorZ = Free.Num() ? Free[0].Z - 60.f : 0.f;
+	}
+	// escolhe pontos espalhados (o mais longe possível dos já escolhidos e dos pontos de nascimento)
+	TArray<FVector> Avoid;
+	for (ARatSpawnPoint* P : TActorRange<ARatSpawnPoint>(GetWorld()))
+	{
+		Avoid.Add(P->GetActorLocation());
+	}
+	TArray<FVector> Chosen;
+	const int32 Count = static_cast<int32>(ERatVehicleType::Count);
+	for (int32 i = 0; i < Count && Free.Num(); ++i)
+	{
+		FVector Best = Free[FMath::RandRange(0, Free.Num() - 1)];
+		float BestScore = -1.f;
+		for (int32 Try = 0; Try < 60; ++Try)
+		{
+			const FVector P = Free[FMath::RandRange(0, Free.Num() - 1)];
+			float Near = 4000.f;
+			for (const FVector& C : Chosen) { Near = FMath::Min(Near, FVector::DistXY(C, P)); }
+			float NearSpawn = 4000.f;
+			for (const FVector& A : Avoid) { NearSpawn = FMath::Min(NearSpawn, FVector::DistXY(A, P)); }
+			const float Score = Near + 0.3f * FMath::Min(NearSpawn, 800.f);
+			if (Score > BestScore) { BestScore = Score; Best = P; }
+		}
+		Chosen.Add(Best);
+		const ERatVehicleType Type = static_cast<ERatVehicleType>(i);
+		const FRatVehicleSpec& S = ARatVehicle::Spec(Type);
+		const FTransform Home(FRotator(0.f, FMath::FRandRange(-180.f, 180.f), 0.f), FVector(Best.X, Best.Y, FloorZ + S.BoxExtent.Z + 2.f));
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ARatVehicle* V = GetWorld()->SpawnActor<ARatVehicle>(ARatVehicle::StaticClass(), Home, Params))
+		{
+			V->InitVehicle(Type, Home);
+			Vehicles.Add(V);
+			UE_LOG(LogRatucho, Display, TEXT("[Veh] %s estacionado em %s"), S.Name, *Home.GetLocation().ToCompactString());
+		}
+	}
 }
 
 void ARatuchoGameMode::SpawnBots()

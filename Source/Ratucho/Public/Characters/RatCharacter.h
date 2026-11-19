@@ -62,6 +62,12 @@ public:
 	void KillByCat();
 	bool WasKilledByCat() const { return bKilledByCat; }
 
+	/** Veículo que este rato está dirigindo (nulo a pé). Definido pelo veículo, no servidor. */
+	class ARatVehicle* GetDrivenVehicle() const { return DrivenVehicle; }
+	void SetDrivenVehicle(class ARatVehicle* Vehicle);
+	/** Veículo livre mais perto que dá para entrar agora (para o HUD e o E). */
+	class ARatVehicle* FindEnterableVehicle() const;
+
 	// --- Notificações (todas as máquinas) ------------------------------------
 	void OnCheeseCarryChanged(bool bCarrying);
 	void UpdateWeaponVisual(ERatWeaponType WeaponType);
@@ -131,6 +137,16 @@ protected:
 	void Input_Weapon4(const FInputActionValue& Value);
 	void Input_WeaponNext(const FInputActionValue& Value);
 	UFUNCTION(Server, Reliable) void ServerThrowCheese();
+	void Input_MoveCompleted(const FInputActionValue& Value);
+	UFUNCTION(Server, Unreliable) void ServerDriveInput(FVector2D Input);
+	UFUNCTION(Server, Reliable) void ServerVehicleJump();
+	UFUNCTION(Server, Reliable) void ServerVehicleBoost(bool bOn);
+	UFUNCTION() void OnRep_DrivenVehicle();
+	void ApplyDrivingState();
+	void SendDriveInput(const FVector2D& Input);
+	UPROPERTY(ReplicatedUsing = OnRep_DrivenVehicle) TObjectPtr<class ARatVehicle> DrivenVehicle;
+	FVector2D LastDriveInput = FVector2D(99.f, 99.f);
+	double LastDriveSend = 0.0;
 
 	UFUNCTION() void OnRep_Health(float OldHealth);
 	UFUNCTION() void OnRep_IsDead();

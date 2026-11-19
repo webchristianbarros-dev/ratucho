@@ -56,6 +56,9 @@ public:
 
 	ERatCatState GetState() const { return State; }
 	ARatCharacter* GetPrey() const { return Prey.Get(); }
+	/** Pontos livres do chão medidos no início (servidor); usados também para estacionar os veículos. */
+	void GetFloorPoints(TArray<FVector>& Out) const { for (const FNode& N : Nodes) { Out.Add(N.P); } }
+	float GetFloorZ() const { return FloorZ; }
 	bool IsHunting() const { return State == ERatCatState::Chase || State == ERatCatState::Windup || State == ERatCatState::Lunge; }
 
 	UPROPERTY(EditAnywhere, Category = "Ratucho|Cat") float PatrolSpeed = 300.f;

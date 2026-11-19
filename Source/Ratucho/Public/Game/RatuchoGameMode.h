@@ -81,6 +81,10 @@ private:
 	/** ?Cat=0 desliga o gato (testes). */
 	bool bSpawnCat = true;
 	UPROPERTY(Transient) TObjectPtr<class ARatCat> Cat;
+	/** ?Vehicles=0 desliga os veículos. */
+	bool bSpawnVehicles = true;
+	UPROPERTY(Transient) TArray<TObjectPtr<class ARatVehicle>> Vehicles;
+	void SpawnVehicles();
 	double LastBotLogTime = 0.0;
 	/** Pontos usados recentemente (evita dois ratos no mesmo ponto ao mesmo tempo). */
 	mutable TMap<TWeakObjectPtr<ARatSpawnPoint>, double> RecentSpawnUse;
