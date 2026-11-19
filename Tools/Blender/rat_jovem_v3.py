@@ -71,6 +71,26 @@ def seg_ell(p0, p1, rad, stiff=2.0):
     return ((p0 + p1) / 2, (d.length / 2 + rad * 0.6, rad, rad), q, stiff)
 
 
+def ear_mesh3(R, H, depth, name, rim=0.0):
+    """Orelha oval em concha; rim>0 enrola a borda para a frente (hélix), envolvendo a parte rosada."""
+    o = _sphere((0, 0, 0), (1, 1, 1), 64)
+    me = o.data; bm = bmesh.new(); bm.from_mesh(me)
+    for v in bm.verts:
+        x, y, z = v.co
+        t = z
+        wx = R * (1 - 0.22 * max(t, 0) ** 2.4) * (1 - 0.42 * max(-t, 0) ** 1.7)
+        v.co.x = x * wx; v.co.z = z * H * (1 + 0.06 * max(t, 0)); v.co.y = y * 0.006
+    for v in bm.verts:
+        r = min(1.0, math.sqrt((v.co.x / R) ** 2 + (v.co.z / H) ** 2))
+        v.co.y += depth * (1 - r * r)
+        if rim:
+            v.co.y -= rim * sm(r, 0.82, 1.0)                     # borda curvada para frente
+            k = sm(r, 0.86, 1.0)
+            v.co.x *= 1 - 0.04 * k; v.co.z *= 1 - 0.04 * k       # e levemente para dentro
+    bm.to_mesh(me); bm.free(); o.name = name
+    return o
+
+
 def mir(p, s):
     return (p[0] * s, p[1], p[2])
 
@@ -121,8 +141,9 @@ def build_limbs():
     """Antebraços e canelas (pelo), finos como na referência."""
     E = []
     for s in (1, -1):
-        E += chain(mir(ELBOW, s), mir(WRIST, s), 0.0135, 0.0105)
-        E += chain(mir(KNEE, s), mir(ANKLE, s), 0.0135, 0.0095)
+        E += chain(mir(ELBOW, s), mir(WRIST, s), 0.0165, 0.0128)
+        E += chain(mir(KNEE, s), mir(ANKLE, s), 0.017, 0.0115)
+        E.append((tuple(Vector(mir(KNEE, s)).lerp(Vector(mir(ANKLE, s)), 0.35) + Vector((0, 0.004, 0))), (0.0175, 0.019, 0.022), None, 2.0))   # panturrilha
     o = meta("RatLimbs", E, 0.002)
     return smooth_mesh(o, 0.003, 6)
 
@@ -135,7 +156,7 @@ def build_hands_feet():
         side = Vector((s, 0, 0)); dn = fwd.cross(side).normalized()
         if dn.z > 0: dn = -dn
         palm_c = w + fwd * 0.014
-        E = [(tuple(palm_c), (0.0115, 0.0145, 0.0065), fwd.to_track_quat('Y', 'Z'), 2.0)]
+        E = [(tuple(palm_c), (0.0135, 0.016, 0.0078), fwd.to_track_quat('Y', 'Z'), 2.0)]
         E += chain(w - fwd * 0.004, palm_c, 0.0095, 0.0105)
         claws = []
         for k in range(4):
@@ -144,7 +165,7 @@ def build_hands_feet():
             spread = side * s * -1 * off * 0.35
             k1 = k0 + fwd * 0.012 + spread + dn * 0.002
             k2 = k1 + fwd * 0.011 + spread * 0.6 + dn * 0.004
-            E += chain(k0, k1, 0.0036, 0.003, step=0.5) + chain(k1, k2, 0.003, 0.0024, step=0.5)
+            E += chain(k0, k1, 0.0044, 0.0039, step=0.5) + chain(k1, k2, 0.0037, 0.0029, step=0.5)
             claws.append((k2, (k2 - k1).normalized()))
         th0 = palm_c - side * s * 0.009 + fwd * 0.002
         th1 = th0 + fwd * 0.012 - side * s * 0.008 + dn * 0.004
@@ -212,18 +233,19 @@ def _dist_seg(p, a, b):
 
 # ---------------------------------------------------------------------------
 def build_shirt():
-    E = [((0, 0.003, 0.47), (0.072, 0.066, 0.068)), ((0, 0.0, 0.405), (0.069, 0.062, 0.06)),
-         ((0, 0.0, 0.365), (0.066, 0.06, 0.03))]
+    E = [((0, 0.003, 0.47), (0.079, 0.071, 0.07)), ((0, -0.004, 0.405), (0.08, 0.072, 0.064)),
+         ((0, -0.016, 0.41), (0.066, 0.064, 0.056)),                      # barriguinha
+         ((0, 0.0, 0.365), (0.075, 0.066, 0.032))]
     S = []
     for s in (1, -1):
-        E.append((mir((0.066, 0.002, 0.502), s), (0.034, 0.034, 0.03)))
+        E.append((mir((0.07, 0.002, 0.502), s), (0.036, 0.036, 0.032)))
         sh = Vector(mir(SHOULDER, s)); el = Vector(mir(ELBOW, s))
         # manga em objeto separado (não funde com o tronco na axila -> não vira "asa" ao levantar o braço)
-        S += chain(sh + (sh - el).normalized() * 0.004, el + (el - sh).normalized() * 0.006, 0.029, 0.03, step=0.6)
-        S.append((tuple(sh.lerp(el, 0.55)), (0.033, 0.033, 0.033), None, 1.6))          # manga bufante
+        S += chain(sh + (sh - el).normalized() * 0.004, el + (el - sh).normalized() * 0.006, 0.032, 0.033, step=0.6)
+        S.append((tuple(sh.lerp(el, 0.55)), (0.037, 0.037, 0.037), None, 1.6))          # manga bufante
     torso = smooth_mesh(meta("Shirt", E, 0.003), 0.0034, 8)
     sleeves = smooth_mesh(meta("Sleeves", S, 0.003), 0.0034, 8)
-    torso["torso"] = True
+    tg = torso.vertex_groups.new(name="_torso"); tg.add(list(range(len(torso.data.vertices))), 1.0, 'REPLACE')
     o = _join([torso, sleeves], "Shirt")
     # pregas de tecido nas mangas (ruído alongado ao longo do braço) e no tronco
     def folds(bm):
@@ -238,10 +260,11 @@ def build_shirt():
 
 def build_vest(shirt):
     """Colete aberto (dois painéis, ~8 cm de vão), acolchoado em losango, cavas, barra reta."""
-    E = [((0, 0.003, 0.47), (0.079, 0.073, 0.072)), ((0, 0.0, 0.405), (0.076, 0.069, 0.064)),
-         ((0, 0.0, 0.37), (0.073, 0.066, 0.03))]
+    E = [((0, 0.003, 0.47), (0.086, 0.078, 0.074)), ((0, -0.004, 0.405), (0.087, 0.079, 0.068)),
+         ((0, -0.016, 0.41), (0.073, 0.071, 0.06)),
+         ((0, 0.0, 0.37), (0.082, 0.073, 0.032))]
     for s in (1, -1):
-        E.append((mir((0.06, 0.002, 0.505), s), (0.034, 0.036, 0.03)))
+        E.append((mir((0.072, 0.002, 0.505), s), (0.04, 0.041, 0.035)))
     o = smooth_mesh(meta("Vest", E, 0.003), 0.003, 8)
     z0, z1 = 0.352, 0.532
     def cut(bm):
@@ -255,7 +278,7 @@ def build_vest(shirt):
                 kill.append(f)
             elif c.y < -0.01 and abs(c.x) < gap:
                 kill.append(f)
-            elif (Vector((abs(c.x), c.y, c.z)) - Vector((0.09, 0.0, 0.49))).length < 0.03:
+            elif (Vector((abs(c.x), c.y, c.z)) - Vector((0.1, 0.0, 0.49))).length < 0.033:
                 kill.append(f)                                  # cavas
             elif c.z > 0.515 and abs(c.x) < 0.045:
                 kill.append(f)                                  # decote/gola atrás do pescoço
@@ -319,28 +342,32 @@ def build_vest(shirt):
 
 
 def build_pants():
-    E = [((0, 0.01, 0.345), (0.1, 0.07, 0.04)), ((0, 0.035, 0.315), (0.085, 0.055, 0.045)),
-         ((0, 0.0, 0.305), (0.095, 0.066, 0.05))]
+    E = [((0, 0.008, 0.345), (0.097, 0.072, 0.04)), ((0, 0.036, 0.312), (0.086, 0.058, 0.046)),
+         ((0, 0.004, 0.305), (0.095, 0.068, 0.048))]
     for s in (1, -1):
-        E.append((mir((0.058, 0.012, 0.25), s), (0.055, 0.06, 0.075)))
-        E.append((mir((0.053, 0.016, 0.188), s), (0.044, 0.047, 0.042)))
-        E.append((mir((0.052, 0.02, 0.157), s), (0.034, 0.036, 0.018)))
+        E.append((mir((0.058, 0.012, 0.25), s), (0.056, 0.06, 0.08)))
+        E.append((mir((0.054, 0.016, 0.182), s), (0.046, 0.049, 0.045)))
+        E.append((mir((0.052, 0.02, 0.147), s), (0.035, 0.037, 0.018)))
     E.append(((0, 0.012, 0.19), (0.011, 0.09, 0.075), None, 2.0, True))           # entreperna
     o = smooth_mesh(meta("Pants", E, 0.003), 0.0034, 8)
     def shape(bm):
-        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 0.146), plane_no=(0, 0, 1))
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < 0.146], context='FACES')
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 0.137), plane_no=(0, 0, 1))
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < 0.137], context='FACES')
         for v in bm.verts:
             p = v.co
             k = 1.0 - sm(p.z, 0.16, 0.24)                        # franzido perto da barra
             ang = math.atan2(p.x - math.copysign(0.052, p.x), p.y - 0.018)
             pleat = math.sin(ang * 9) * 0.0017 * k
             n = noise.noise(Vector((p.x * 80, p.y * 80, p.z * 22))) * 0.0026
-            v.co += v.normal * (pleat + n)
+            # vincos horizontais atrás do joelho e na virilha (tecido dobrando)
+            knee = (1 - sm(abs(p.z - 0.2), 0.0, 0.035)) * sm(p.y, 0.0, 0.04)
+            groin = (1 - sm(abs(p.z - 0.27), 0.0, 0.03)) * (1 - sm(abs(abs(p.x) - 0.03), 0.0, 0.03)) * sm(-p.y, 0.0, 0.04)
+            crease = math.sin(p.z * 260 + noise.noise(p * 40) * 3) * 0.0016 * max(knee, groin)
+            v.co += v.normal * (pleat + n + crease)
     bm_edit(o, shape); bpy.ops.object.shade_smooth()
     for s, side in ((1, "l"), (-1, "r")):          # barra (punho do calção)
         bpy.ops.mesh.primitive_torus_add(major_radius=0.034, minor_radius=0.008, major_segments=40, minor_segments=10,
-                                         location=mir((0.052, 0.02, 0.152), s))
+                                         location=mir((0.052, 0.02, 0.143), s))
         cf = bpy.context.view_layer.objects.active; cf.name = "PantsCuff_" + side
         bm_edit(cf, lambda bm: [setattr(v, "co", v.co + v.normal * 0.0007 * math.sin(math.atan2(v.co.x, v.co.y) * 14)) for v in bm.verts])
         bpy.ops.object.shade_smooth()
@@ -434,19 +461,26 @@ def build_jovem():
         for o_, m_ in ((sc_, "white"), (ir, "iris"), (pu, "eye"), (h1, "white"), (h2, "white")):
             o_.data.materials.append(M[m_]); rigid.append((o_, "head"))
         # pálpebras: anel escuro fino, mais grosso em cima (como desenho), levemente caído nas pontas
-        bpy.ops.mesh.primitive_torus_add(major_radius=er * 0.97, minor_radius=er * 0.06, major_segments=48, minor_segments=8, location=tuple(c + d * er * 0.3))
+        bpy.ops.mesh.primitive_torus_add(major_radius=er * 0.8, minor_radius=er * 0.065, major_segments=48, minor_segments=8, location=tuple(c + d * er * 0.6))
         rim = bpy.context.view_layer.objects.active; _orient(rim, d)
-        cc = c + d * er * 0.3
+        cc = c + d * er * 0.6
         def thick(bm, cc=cc):
             for v in bm.verts:
                 rel = v.co - cc
                 if rel.z > 0:
-                    v.co += rel.normalized() * er * 0.03 * (rel.z / er) ** 1.5
+                    v.co += rel.normalized() * er * 0.0 * (rel.z / er) ** 1.5
         bm_edit(rim, thick); rim.data.materials.append(M["eye"]); rigid.append((rim, "head"))
     # ---- nariz, boca, bigodes ---------------------------------------------
     tip, tn = _front(fur_body, 0.0, HC.z - 0.027)
-    nose = _sphere(tuple(tip + Vector((0, 0.005, 0.002))), (0.0105, 0.0085, 0.0078), 24)
-    bm_edit(nose, lambda bm: [setattr(v, "co", v.co + Vector((0, 0, -0.0035 * max(0.0, -(v.co.z - nose.location.z)) / 0.0078 * 0))) for v in bm.verts])
+    nose = _sphere(tuple(tip + Vector((0, 0.005, 0.002))), (0.0128, 0.0098, 0.0092), 32)
+    def nose_shape(bm):
+        # triângulo arredondado: topo largo, base afinando; narinas levemente marcadas
+        for v in bm.verts:
+            rz = v.co.z / 0.0092
+            v.co.x *= 1.0 - 0.28 * max(0.0, -rz)
+            if v.co.y < -0.004 and rz < -0.1 and abs(v.co.x) > 0.002:
+                v.co.y += 0.0012 * (1 - sm(abs(abs(v.co.x) - 0.0045), 0.0, 0.003))
+    bm_edit(nose, nose_shape)
     nose.data.materials.append(M["nose"]); rigid.append((nose, "head"))
     mz = HC.z - 0.05
     ml, _ = _front(fur_body, 0.0, mz)
@@ -465,8 +499,8 @@ def build_jovem():
     ear_meshes = []
     for s, side in ((1, "l"), (-1, "r")):
         R, H = 0.06, 0.071
-        outer = _ear_mesh(R, H, 0.03, "Ear")
-        inner = _ear_mesh(R * 0.93, H * 0.93, 0.029, "EarIn")
+        outer = ear_mesh3(R, H, 0.03, "Ear", rim=0.008)
+        inner = ear_mesh3(R * 0.9, H * 0.9, 0.029, "EarIn")
         for v in inner.data.vertices:
             v.co.y -= 0.0052; v.co.z -= 0.002
         # dobra na base (a orelha "nasce" da cabeça e abre)
@@ -549,12 +583,22 @@ def build_jovem():
         l2, n2 = _front(belt, x, 0.362) if x else (Vector((0, 0.095, 0.362)), Vector((0, 1, 0)))
         lp = box("Loop", tuple(l2 + n2 * 0.0018), (0.007, 0.003, 0.028), 0.001); _orient(lp, n2); lp.data.materials.append(M["belt"]); rigid.append((lp, "pelvis"))
     # bolsinha de lona no quadril esquerdo do rato (direita da tela), com lápis laranja
-    pl = Vector((0.098, -0.022, 0.318))
-    po = box("Pouch", tuple(pl), (0.026, 0.044, 0.056), 0.007, (0, 0, -14)); po.data.materials.append(M["pouch"]); rigid.append((po, "pelvis"))
-    fl = box("PouchFlap", tuple(pl + Vector((0.004, -0.001, 0.02))), (0.024, 0.046, 0.022), 0.006, (0, 0, -14)); fl.data.materials.append(M["pouch"]); rigid.append((fl, "pelvis"))
-    st = box("PouchStrap", tuple(pl + Vector((0.008, -0.002, 0.036))), (0.008, 0.012, 0.03), 0.0015, (0, 0, -14)); st.data.materials.append(M["belt"]); rigid.append((st, "pelvis"))
-    bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.0035, depth=0.05, location=tuple(pl + Vector((0.002, 0.012, 0.04))))
-    pc = bpy.context.view_layer.objects.active; _rot(pc, (8, -6, 0)); pc.data.materials.append(M["pencil"]); rigid.append((pc, "pelvis"))
+    # bolsinha de lona macia encostada no quadril (ray cast na lateral do calção), aba curva com botão, lápis atrás
+    dg = bpy.context.evaluated_depsgraph_get()
+    ok_, hit, hn, _ = pants.evaluated_get(dg).ray_cast(Vector((0.3, -0.018, 0.322)), Vector((-1, 0, 0)))
+    if not ok_:
+        hit, hn = Vector((0.1, -0.018, 0.322)), Vector((1, 0, 0))
+    pl = hit + hn * 0.0125
+    po = smooth_mesh(meta("Pouch", [(tuple(pl), (0.0125, 0.021, 0.027)), (tuple(pl + Vector((0, 0, -0.012))), (0.012, 0.02, 0.016))], 0.0015), None, 4)
+    po.data.materials.append(M["pouch"]); rigid.append((po, "pelvis"))
+    fl = smooth_mesh(meta("PouchFlap", [(tuple(pl + hn * 0.0035 + Vector((0, 0, 0.012))), (0.011, 0.0225, 0.015))], 0.0012), None, 4)
+    fl.data.materials.append(M["pouch"]); rigid.append((fl, "pelvis"))
+    bt = _sphere(tuple(pl + hn * 0.0155 + Vector((0, 0, 0.0))), (0.0022, 0.0035, 0.0035), 12); bt.data.materials.append(M["button"]); rigid.append((bt, "pelvis"))
+    st = box("PouchStrap", tuple(pl + hn * 0.002 + Vector((0, 0, 0.032))), (0.004, 0.011, 0.022), 0.0012); st.data.materials.append(M["belt"]); rigid.append((st, "pelvis"))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.0032, depth=0.048, location=tuple(pl + Vector((0, 0.013, 0.03))))
+    pc = bpy.context.view_layer.objects.active; _rot(pc, (10, -8, 0)); pc.data.materials.append(M["pencil"]); rigid.append((pc, "pelvis"))
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.0032, radius2=0.0006, depth=0.007, location=tuple(pl + Vector((0.0005, 0.0165, 0.0565))))
+    tipc = bpy.context.view_layer.objects.active; _rot(tipc, (10, -8, 0)); tipc.data.materials.append(M["pouch"]); rigid.append((tipc, "pelvis"))
 
     # ---- cor de vértice do pelo: halo dos olhos, focinho, queixo --------------
     me = fur_body.data
@@ -614,7 +658,8 @@ def build_jovem():
                tail: ("pelvis",) + T}
     for o_ in deform:
         if o_ is vest:
-            vest.vertex_groups.clear(); transfer_weights(shirt, vest)      # colete acompanha a camisa exatamente
+            vest.vertex_groups.clear(); tg_ = vest.vertex_groups.new(name="_torso"); tg_.add(list(range(len(vest.data.vertices))), 1.0, 'REPLACE')
+            geo_weights(vest, arm, allowed[vest])                           # colete é todo tronco: braço só puxa o alto do ombro
         else:
             geo_weights(o_, arm, allowed[o_])
         bpy.ops.object.select_all(action='DESELECT'); o_.select_set(True); arm.select_set(True); bpy.context.view_layer.objects.active = arm
@@ -623,7 +668,7 @@ def build_jovem():
 
     # ---- pelo curto (cartões) ---------------------------------------------------
     excl = [(tuple(ec), er * 1.3) for ec in eye_c] + [(tuple(tip), 0.012)]
-    fur = add_fur_cards_v3(fur_body, eye_c, count=7000, exclude=excl)
+    fur = add_fur_cards_v3(fur_body, eye_c, count=10000, exclude=excl)
     fur.data.materials.append(_mat("M_RatFurCard", J["fur"], 0.9))
     transfer_weights(fur_body, fur)
 
@@ -663,6 +708,10 @@ def geo_weights(obj, arm, bones, power=7.0, keep=3):
         b = arm.data.bones.get(n)
         if b:
             segs.append((n, arm.matrix_world @ b.head_local, arm.matrix_world @ b.tail_local))
+    torso_set = set()
+    tg = obj.vertex_groups.get("_torso")
+    if tg:
+        torso_set = {v.index for v in obj.data.vertices if any(g.group == tg.index for g in v.groups)}
     obj.vertex_groups.clear()
     groups = {n: obj.vertex_groups.new(name=n) for n, _, _ in segs}
     mw = obj.matrix_world
@@ -673,8 +722,12 @@ def geo_weights(obj, arm, bones, power=7.0, keep=3):
         for n, a, b in segs:
             d, t = _dist_seg(p, a, b)
             limb = n.split("_")[0]
-            if limb in ("upperarm", "lowerarm") and 0.34 < p.z < 0.53 and (p.x / 0.083) ** 2 + (p.y / 0.076) ** 2 < 1.0:
-                d = d * 4.0 + 0.02     # vértice do tronco (dentro da elipse do peito): braço não puxa
+            if limb in ("upperarm", "lowerarm"):
+                if v.index in torso_set:
+                    shoulder = sm(abs(p.x), 0.06, 0.09) * sm(p.z, 0.47, 0.51)     # só o alto do ombro acompanha o braço
+                    d = d * (1.6 + 4.0 * (1 - shoulder)) + 0.02 * (1 - shoulder)
+                elif not torso_set and 0.34 < p.z < 0.53 and (p.x / 0.09) ** 2 + (p.y / 0.082) ** 2 < 1.0:
+                    d = d * 4.0 + 0.02     # malhas sem marcação: tronco pela elipse do peito
             if t <= 0.0 and limb in ("upperarm", "thigh", "lowerarm", "calf"):
                 # antes da articulação (lado do tronco): o membro quase não puxa — evita a roupa do tronco virar "capa"
                 d = d * 2.6 + 0.01
@@ -717,7 +770,7 @@ def add_fur_cards_v3(body, eye_c, count=4200, seed=21, exclude=()):
         k_top = sm(rel.z, 0.035, 0.065) * (1 - sm(abs(rel.x), 0.025, 0.05)) if head else 0.0
         k_cheek = sm(abs(rel.x), 0.05, 0.07) * (1 - sm(abs(rel.z + 0.01), 0.015, 0.035)) if head else 0.0
         k_snout = sm(-rel.y, 0.06, 0.085) if head else 0.0
-        L = (0.007 if head else 0.006) * (1 - 0.6 * k_snout) + 0.006 * k_top + 0.005 * k_cheek
+        L = (0.007 if head else 0.006) * (1 - 0.6 * k_snout) + 0.006 * k_top + 0.003 * k_cheek
         L *= rnd.uniform(0.75, 1.2)
         side_out = Vector((math.copysign(1, p.x), 0, 0))
         if head:
