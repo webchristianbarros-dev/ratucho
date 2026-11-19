@@ -393,6 +393,24 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		}
 		return;
 	}
+	if (AutoMoveMode == 12)
+	{
+		// Vitrine do movimento: de lado, perto; ciclo parado (1,5 s) -> andando (3 s) -> correndo (3 s).
+		const float Cyc = FMath::Fmod(AutoMoveTime, 7.5f);
+		if (HasAuthority() && Cyc < DeltaTime)
+		{
+			Rat->SetActorLocation(FVector(-300.f, -1500.f, 80.f), false, nullptr, ETeleportType::TeleportPhysics);
+			Rat->SetActorRotation(FRotator(0.f, 90.f, 0.f));
+		}
+		if (Rat->CameraBoom) { Rat->CameraBoom->TargetArmLength = 230.f; }
+		SetControlRotation(FRotator(-24.f, 0.f, 0.f));
+		if (Cyc > 1.5f)
+		{
+			Rat->AddMovementInput(FVector(0.f, 1.f, 0.f), 1.f);
+		}
+		Rat->GetRatMovement()->SetSprinting(Cyc > 4.5f);
+		return;
+	}
 	if (AutoMoveMode == 11)
 	{
 		// Vitrine da pegada: rato parado de perfil (e depois de frente), câmera perto; troca de arma a cada 2 s.

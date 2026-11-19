@@ -237,11 +237,18 @@ JOINTS = {
     "foot": ((0.085, -0.02, 0.035), (0.12, -0.17, 0.01)),
     "ear": ((0.11, 0.03, 0.60), (0.25, 0.08, 0.68)),
 }
+# braços medidos de cada lado (o modelo não é simétrico: o punho direito fica mais para dentro)
+ARM_SIDE = {
+    "l": {"upperarm": ((0.1, -0.04, 0.375), (0.155, 0.0, 0.315)), "lowerarm": ((0.155, 0.0, 0.315), (0.14, -0.035, 0.27)),
+          "hand": ((0.14, -0.035, 0.27), (0.115, -0.08, 0.25))},
+    "r": {"upperarm": ((-0.1, -0.04, 0.375), (-0.155, 0.0, 0.315)), "lowerarm": ((-0.155, 0.0, 0.315), (-0.115, -0.045, 0.262)),
+          "hand": ((-0.115, -0.045, 0.262), (-0.09, -0.085, 0.245))},
+}
 TAIL = [(-0.02, 0.08, 0.16), (-0.06, 0.14, 0.08), (-0.14, 0.19, 0.06), (-0.24, 0.23, 0.08), (-0.29, 0.22, 0.15), (-0.22, 0.2, 0.21)]
 GAME_ARM_DIRS = {"upperarm": (0.5, -0.33, -0.8), "lowerarm": (-0.3, -0.94, -0.18), "hand": (-0.08, -0.97, -0.2)}
 
 
-def build_armature(name, offset):
+def build_armature(name, offset, arm_side=None):
     arm = bpy.data.objects.new(name + "_Armature", bpy.data.armatures.new(name + "_Arm"))
     bpy.context.scene.collection.objects.link(arm)
     arm.location = offset
@@ -261,9 +268,10 @@ def build_armature(name, offset):
         for s, sg in (("l", 1), ("r", -1)):
             M = lambda p: (p[0] * sg, p[1], p[2])
             bone("ear_" + s, M(JOINTS["ear"][0]), M(JOINTS["ear"][1]), "head")
-            bone("upperarm_" + s, M(JOINTS["upperarm"][0]), M(JOINTS["upperarm"][1]), "chest")
-            bone("lowerarm_" + s, M(JOINTS["lowerarm"][0]), M(JOINTS["lowerarm"][1]), "upperarm_" + s, True)
-            bone("hand_" + s, M(JOINTS["hand"][0]), M(JOINTS["hand"][1]), "lowerarm_" + s, True)
+            A = (arm_side or ARM_SIDE)[s]
+            bone("upperarm_" + s, A["upperarm"][0], A["upperarm"][1], "chest")
+            bone("lowerarm_" + s, A["lowerarm"][0], A["lowerarm"][1], "upperarm_" + s, True)
+            bone("hand_" + s, A["hand"][0], A["hand"][1], "lowerarm_" + s, True)
             bone("thigh_" + s, M(JOINTS["thigh"][0]), M(JOINTS["thigh"][1]), "pelvis")
             bone("calf_" + s, M(JOINTS["calf"][0]), M(JOINTS["calf"][1]), "thigh_" + s, True)
             bone("foot_" + s, M(JOINTS["foot"][0]), M(JOINTS["foot"][1]), "calf_" + s, True)
@@ -408,6 +416,14 @@ def geodesic_weights(lo, arm, power=4.0, keep=3, seed_r=0.035, weld=0.0006):
             limb = nm.split("_")[0]
             if limb in TUBE and (eu[i][k] > TUBE[limb] or loose or d >= INF):
                 continue                # fora do "tubo" do braço, ou ilha solta: sem influência do braço
+            if limb in ("hand", "lowerarm") and p.z < 0.31:
+                # cinto/bolsinha debaixo da mão (mais perto da linha do meio do corpo que o osso): fica no corpo
+                a_, b_ = segs[k][1] - arm.matrix_world.translation, segs[k][2] - arm.matrix_world.translation
+                ab = b_ - a_
+                tt = max(0.0, min(1.0, (p - a_).dot(ab) / max(ab.length_squared, 1e-12)))
+                cp = a_ + ab * tt
+                if abs(p.x) < abs(cp.x) - 0.014:
+                    continue
             if inside and limb in ("upperarm", "lowerarm", "hand"):
                 d = d * 6.0 + 0.05      # o braço não arrasta a barriga/cinto onde a mão encosta
             cand.append((1.0 / max(d, 0.004) ** power, nm))
@@ -430,7 +446,7 @@ def rig_geo(name):
     old = bpy.data.objects.get(name + "_Armature")
     if old:
         bpy.data.objects.remove(old, do_unlink=True)
-    arm = build_armature(name, off)
+    arm = build_armature(name, off, measure_arms(lo))
     bpy.context.view_layer.update()
     lo.modifiers.clear()
     fb = geodesic_weights(lo, arm)
@@ -440,7 +456,7 @@ def rig_geo(name):
     return fb
 
 
-TUBE = {"hand": 0.042, "lowerarm": 0.034, "upperarm": 0.036}
+TUBE = {"hand": 0.04, "lowerarm": 0.038, "upperarm": 0.04}
 ARM_SET = ("hand", "lowerarm")
 BODY_SET = ("pelvis", "spine", "chest", "thigh")
 
@@ -532,7 +548,86 @@ def build_all():
     for n in NAMES:
         fb = rig_geo(n)
         cut = detach_hands(bpy.data.objects[n])
+        frag = fix_arm_fragments(bpy.data.objects[n], bpy.data.objects[n + "_Armature"])
+        cut = (cut, frag)
         set_game_rest(n)
         out.append((n, fb, cut, export(n)))
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, "Ratazana_Rigged.blend"))
+    return out
+
+
+def fix_arm_fragments(lo, arm, keep_dist=0.03, weld=0.0006):
+    """Ilhas de malha pesadas no braço (mão/antebraço) mas longe do osso da mão = pedaços do cinto/bolsa que
+    iriam 'voar' junto com a mão: voltam para o corpo (pelve/coluna)."""
+    from collections import deque
+    mw = lo.matrix_world
+    P = [mw @ v.co for v in lo.data.vertices]
+    n = len(P)
+    adj = [[] for _ in range(n)]
+    for e in lo.data.edges:
+        a, b = e.vertices; adj[a].append(b); adj[b].append(a)
+    key = {}
+    for i, p in enumerate(P):
+        key.setdefault((round(p.x / weld), round(p.y / weld), round(p.z / weld)), []).append(i)
+    for idx in key.values():
+        for a in idx[1:]:
+            adj[idx[0]].append(a); adj[a].append(idx[0])
+    names = {g.index: g.name for g in lo.vertex_groups}
+    def dom(i):
+        gs = lo.data.vertices[i].groups
+        return names[max(gs, key=lambda g: g.weight).group] if len(gs) else ""
+    segs = {}
+    for s in ("l", "r"):
+        for b in ("hand", "lowerarm"):
+            bb = arm.data.bones[b + "_" + s]
+            segs[b + "_" + s] = (arm.matrix_world @ bb.head_local, arm.matrix_world @ bb.tail_local)
+    seen = [False] * n
+    moved = 0
+    for s0 in range(n):
+        if seen[s0]:
+            continue
+        comp = []; q = deque([s0]); seen[s0] = True
+        while q:
+            i = q.popleft(); comp.append(i)
+            for j in adj[i]:
+                if not seen[j]:
+                    seen[j] = True; q.append(j)
+        doms = [dom(i) for i in comp]
+        armish = [d for d in doms if d.split("_")[0] in ("hand", "lowerarm")]
+        if len(armish) < 0.5 * len(comp):
+            continue
+        if any(d.startswith("upperarm") for d in doms):
+            continue        # ligado ao ombro: é o braço de verdade
+        cen = sum((P[i] for i in comp), Vector()) / len(comp)
+        side = "l" if cen.x - arm.matrix_world.translation.x > 0 else "r"
+        dmin = min(_seg_dist(cen, *segs["hand_" + side])[0], _seg_dist(cen, *segs["lowerarm_" + side])[0])
+        if dmin <= keep_dist:
+            continue
+        z = cen.z - arm.matrix_world.translation.z
+        target = lo.vertex_groups["spine" if z > 0.27 else "pelvis"]
+        for g in list(lo.vertex_groups):
+            g.remove(comp)
+        target.add(comp, 1.0, "REPLACE")
+        moved += len(comp)
+    return moved
+
+def measure_arms(lo):
+    """Mede o eixo de cada braço pela malha: cortes horizontais, pega a faixa mais lateral (o braço) e usa o centro dela.
+    Cotovelo = corte onde o braço vai mais para fora (z 0,30–0,36); pulso = corte em z 0,28; ombro = corte em z 0,38."""
+    off = lo.matrix_world.translation
+    P = [lo.matrix_world @ v.co - off for v in lo.data.vertices]
+    out = {}
+    for s, sg in (("l", 1), ("r", -1)):
+        def band(z0, w=0.045):
+            sl = [p for p in P if z0 - 0.008 <= p.z < z0 + 0.008]
+            far = max(sg * p.x for p in sl)
+            b = [p for p in sl if sg * p.x > far - w]
+            return far, sum(b, Vector()) / len(b)
+        best = max((band(z / 100.0)[0], z / 100.0) for z in range(30, 37))
+        ez = best[1]; elbow = band(ez)[1]; elbow = Vector((elbow.x, elbow.y, ez))
+        wr = band(0.28)[1]; wrist = Vector((wr.x, wr.y, 0.28))
+        sh = band(0.38)[1]; shoulder = Vector((sh.x * 0.85, sh.y, 0.375))
+        d = (wrist - elbow).normalized()
+        tip = wrist + d * 0.045
+        out[s] = {"upperarm": (tuple(shoulder), tuple(elbow)), "lowerarm": (tuple(elbow), tuple(wrist)), "hand": (tuple(wrist), tuple(tip))}
     return out
