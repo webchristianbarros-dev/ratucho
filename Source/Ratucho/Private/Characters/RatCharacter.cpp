@@ -84,20 +84,10 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/Ratazana/SK_Nina.SK_Nina"));
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/Ratazana/SK_Juno.SK_Juno"));
 	CharacterMeshes = { SkPedrinho.Object, SkNina.Object, SkJuno.Object };
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> RatTripo(TEXT("/Game/Ratucho/Characters/RatTripo/SK_RatTripo.SK_RatTripo"));
 	if (SkPedrinho.Succeeded())
 	{
 		Puppet->SetSkinnedAssetAndUpdate(SkPedrinho.Object);
 	}
-	else if (RatTripo.Succeeded())
-	{
-		Puppet->SetSkinnedAssetAndUpdate(RatTripo.Object);
-	}
-	// Pelagem por personagem (mesma malha): Pip = original, Neve = branca, Vovo = marrom grisalho.
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MatPip(TEXT("/Game/Ratucho/Materials/Tripo/MI_RatPip.MI_RatPip"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MatNeve(TEXT("/Game/Ratucho/Materials/Tripo/MI_RatNeve.MI_RatNeve"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MatVovo(TEXT("/Game/Ratucho/Materials/Tripo/MI_RatVovo.MI_RatVovo"));
-	CharacterMaterials = { MatPip.Object, MatNeve.Object, MatVovo.Object };
 	Puppet->SetCastShadow(true);
 
 	for (int32 i = 0; i < 3; ++i)

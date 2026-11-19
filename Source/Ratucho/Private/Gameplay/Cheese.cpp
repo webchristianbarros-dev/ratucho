@@ -47,24 +47,10 @@ ACheese::ACheese()
 	// Se o asset novo não existir, cai para a cunha antiga do Blender.
 	// RATAZANA: o gorgonzola (modelo próprio, 50 cm, origem na base) é o queijo da partida.
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Gorgonzola(TEXT("/Game/Ratucho/Assets/Ratazana/SM_Gorgonzola.SM_Gorgonzola"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CheeseCube(TEXT("/Game/Ratucho/Assets/Props/SM_CheeseCube.SM_CheeseCube"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CheeseArt(TEXT("/Game/Ratucho/Assets/Props/SM_Cheese.SM_Cheese"));
-	float ArtScale = 2.2f;
+	float ArtScale = 1.0f;
 	if (Gorgonzola.Succeeded())
 	{
 		Mesh->SetStaticMesh(Gorgonzola.Object);
-		bArtMesh = true;
-		ArtScale = 1.0f;
-	}
-	else if (CheeseCube.Succeeded())
-	{
-		Mesh->SetStaticMesh(CheeseCube.Object);
-		bArtMesh = true;
-		ArtScale = 1.25f;
-	}
-	else if (CheeseArt.Succeeded())
-	{
-		Mesh->SetStaticMesh(CheeseArt.Object);
 		bArtMesh = true;
 	}
 	Mesh->SetRelativeLocation(FVector(0.f, 0.f, -24.f));
