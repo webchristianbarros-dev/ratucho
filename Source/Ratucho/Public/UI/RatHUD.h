@@ -61,4 +61,6 @@ private:
 	ERatMatchPhase LastPhase = ERatMatchPhase::Warmup;
 	int32 LastCountdown = -1;
 	bool bPhaseInit = false;
+	bool bMinimapCached = false;
+	TArray<FBox2D> MinimapBoxes;
 };

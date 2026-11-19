@@ -115,6 +115,8 @@ def ensure_pbr_master(def_d, def_n, def_rm):
     MEL.connect_material_property(rmul, "", unreal.MaterialProperty.MP_ROUGHNESS)
     MEL.connect_material_property(rm, "B", unreal.MaterialProperty.MP_METALLIC)
     _flash(mat, -700, 800)
+    # usado em personagem animado: sem esta flag o jogo troca pelo material padrão (cinza)
+    mat.set_editor_property("used_with_skeletal_mesh", True)
     MEL.recompile_material(mat); EAL.save_loaded_asset(mat)
     return mat
 

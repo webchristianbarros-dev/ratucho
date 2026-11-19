@@ -17,6 +17,7 @@ struct FRatPoseInput
 	bool bDead = false;
 	float RecoilAlpha = 0.f;    // 0..1 logo após atirar
 	float AimPitch = 0.f;       // graus (+ = olhando para cima)
+	bool bCarryingCheese = false; // queijo nas mãos à frente (andando) / nas costas (correndo ou escalando)
 };
 
 /**
@@ -49,8 +50,9 @@ public:
 	/** 0 = bípede, 1 = quatro patas (suavizado). */
 	float GetQuadAlpha() const { return Quad; }
 
-	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float WalkCycleLength = 46.f;  // cm por radiano de fase (bípede)
-	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float RunCycleLength = 70.f;   // cm por radiano de fase (galope)
+	// Passada casada com a velocidade (sem "patinar"): ~2πx cm por ciclo completo.
+	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float WalkCycleLength = 13.f;  // cm por radiano de fase (bípede: passinhos rápidos)
+	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float RunCycleLength = 26.f;   // cm por radiano de fase (galope ~5 saltos/s)
 	UPROPERTY(EditAnywhere, Category = "Ratucho|Anim") float GaitBlendSpeed = 7.f;
 
 private:
@@ -71,6 +73,7 @@ private:
 	float Move = 0.f;
 	float Dead = 0.f;
 	float ClimbPhase = 0.f;
+	float Hold = 0.f;   // segurando o queijo à frente
 	FTransform WeaponXf;
 	FTransform CheeseXf;
 };

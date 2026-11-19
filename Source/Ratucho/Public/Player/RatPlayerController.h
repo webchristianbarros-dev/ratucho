@@ -26,6 +26,9 @@ struct FRatInputActions
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Reload = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Scoreboard = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Pause = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Weapon1 = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Weapon2 = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> WeaponNext = nullptr;
 };
 
 /**
@@ -95,4 +98,5 @@ private:
 	int32 AutoMoveMode = 0;
 	float AutoMoveTime = 0.f;
 	float AutoMoveLogTimer = 0.f;
+	bool bAutoPlaced = false;
 };

@@ -85,6 +85,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Movement|Climb")
 	float WallJumpUpSpeed = 520.f;
 
+	/** Escalada livre: até quanto a normal pode apontar para cima/baixo e ainda ser "parede". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Movement|Climb", meta = (ClampMin = "0", ClampMax = "1"))
+	float ClimbMaxNormalZ = 0.45f;
+
+	/** Alcance à frente do corpo para achar a parede (cm, além do raio da cápsula). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Movement|Climb")
+	float ClimbReach = 28.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Movement|Climb")
+	float ClimbProbeRadius = 10.f;
+
+	/** Tempo empurrando a parede (no chão) antes de agarrar — evita grudar ao só esbarrar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Movement|Climb")
+	float ClimbGrabDelay = 0.12f;
+
 	// --- UCharacterMovementComponent -----------------------------------------
 	virtual float GetMaxSpeed() const override;
 	virtual float GetMaxAcceleration() const override;
@@ -102,6 +117,12 @@ private:
 	void PhysClimb(float DeltaTime, int32 Iterations);
 	AClimbVolume* FindClimbVolume() const;
 	bool ShouldEnterClimb(const AClimbVolume* Volume) const;
+	bool IsClimbableHit(const FHitResult& Hit) const;
+	bool TraceWall(const FVector& From, const FVector& Dir, float Dist, FHitResult& OutHit) const;
+	bool FindClimbableWall(FHitResult& OutHit) const;
+
+	float ClimbCooldown = 0.f;
+	float PushIntoWallTime = 0.f;
 
 	/** Input normalizado no plano horizontal (0..1). */
 	FVector GetInputDirection2D() const;

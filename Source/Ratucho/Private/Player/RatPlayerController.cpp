@@ -9,6 +9,8 @@
 #include "EnhancedInputSubsystems.h"
 #include "Game/RatuchoGameMode.h"
 #include "Game/RatuchoGameState.h"
+#include "Gameplay/Cheese.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
@@ -87,6 +89,9 @@ void ARatPlayerController::EnsureInputCreated()
 	Actions.Reload      = MakeAction(TEXT("IA_Reload"), EInputActionValueType::Boolean);
 	Actions.Scoreboard  = MakeAction(TEXT("IA_Scoreboard"), EInputActionValueType::Boolean);
 	Actions.Pause       = MakeAction(TEXT("IA_Pause"), EInputActionValueType::Boolean);
+	Actions.Weapon1     = MakeAction(TEXT("IA_Weapon1"), EInputActionValueType::Boolean);
+	Actions.Weapon2     = MakeAction(TEXT("IA_Weapon2"), EInputActionValueType::Boolean);
+	Actions.WeaponNext  = MakeAction(TEXT("IA_WeaponNext"), EInputActionValueType::Boolean);
 
 	GameplayContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Gameplay"));
 
@@ -124,6 +129,10 @@ void ARatPlayerController::EnsureInputCreated()
 	GameplayContext->MapKey(Actions.Reload, EKeys::R);
 	GameplayContext->MapKey(Actions.Scoreboard, EKeys::Tab);
 	GameplayContext->MapKey(Actions.Pause, EKeys::Escape);
+	GameplayContext->MapKey(Actions.Weapon1, EKeys::One);
+	GameplayContext->MapKey(Actions.Weapon2, EKeys::Two);
+	GameplayContext->MapKey(Actions.WeaponNext, EKeys::MouseScrollUp);
+	GameplayContext->MapKey(Actions.WeaponNext, EKeys::MouseScrollDown);
 }
 
 void ARatPlayerController::AddMappingContext()
@@ -314,6 +323,74 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		return;
 	}
 	AutoMoveTime += DeltaTime;
+	// Vitrine: começa no centro livre da cozinha, câmera mais afastada para ver o corpo inteiro.
+	if (AutoMoveMode >= 4 && !bAutoPlaced && HasAuthority())
+	{
+		bAutoPlaced = true;
+		if (AutoMoveMode != 6)
+		{
+			Rat->SetActorLocation(FVector(0.f, -450.f, 80.f), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (Rat->CameraBoom)
+		{
+			Rat->CameraBoom->TargetArmLength = 330.f;
+		}
+	}
+	// Modos de vitrine (câmera de lado, para capturas de teste):
+	// 4 = só caminhada em círculo, 5 = só corrida de 4 patas em círculo, 6 = vai reto para +X (escalar o móvel).
+	if (AutoMoveMode == 7)
+	{
+		// Teste do queijo: teleporta até ele, pega e anda em círculo (alternando andar/correr).
+		const ARatuchoGameState* GS = GetWorld()->GetGameState<ARatuchoGameState>();
+		ACheese* Cheese = GS ? GS->Cheese : nullptr;
+		if (Cheese && !Rat->IsCarryingCheese())
+		{
+			if (Cheese->IsFree() && HasAuthority())
+			{
+				Rat->SetActorLocation(Cheese->GetActorLocation() + FVector(-60.f, 0.f, 40.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Cheese->TryPickup(Rat, true);
+			}
+			return;
+		}
+		const float Yaw = AutoMoveTime * 80.f;
+		SetControlRotation(FRotator(-10.f, Yaw + 85.f, 0.f));
+		Rat->AddMovementInput(FRotator(0.f, Yaw, 0.f).Vector(), 1.f);
+		Rat->GetRatMovement()->SetSprinting(FMath::Fmod(AutoMoveTime, 6.f) > 3.f);
+		if (!bAutoPlaced && HasAuthority())
+		{
+			bAutoPlaced = true;
+			Rat->SetActorLocation(FVector(0.f, -450.f, 80.f), false, nullptr, ETeleportType::TeleportPhysics);
+			if (Rat->CameraBoom) { Rat->CameraBoom->TargetArmLength = 330.f; }
+		}
+		return;
+	}
+	if (AutoMoveMode >= 4)
+	{
+		const bool bClimbTest = AutoMoveMode == 6;
+		float Yaw = bClimbTest ? 0.f : AutoMoveTime * 80.f;
+		if (AutoMoveMode == 5)
+		{
+			// corrida em linha reta (+Y) repetida a cada 2,4 s, câmera de lado
+			Yaw = 90.f;
+			if (HasAuthority() && FMath::Fmod(AutoMoveTime, 2.4f) < DeltaTime)
+			{
+				Rat->SetActorLocation(FVector(-150.f, -650.f, 80.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Rat->SetActorRotation(FRotator(0.f, 90.f, 0.f));
+			}
+		}
+		SetControlRotation(FRotator(-10.f, Yaw + (bClimbTest ? 115.f : 85.f), 0.f));
+		Rat->AddMovementInput(FRotator(0.f, Yaw, 0.f).Vector(), 1.f);
+		Rat->GetRatMovement()->SetSprinting(AutoMoveMode == 5);
+		AutoMoveLogTimer += DeltaTime;
+		if (AutoMoveLogTimer >= 0.5f)
+		{
+			AutoMoveLogTimer = 0.f;
+			UE_LOG(LogRatucho, Display, TEXT("[AutoMove] modo=%d Loc=%s Vel=%s Climb=%d Sprint=%d"), AutoMoveMode,
+				*Rat->GetActorLocation().ToCompactString(), *Rat->GetVelocity().ToCompactString(),
+				Rat->GetRatMovement()->IsClimbing() ? 1 : 0, Rat->GetRatMovement()->IsSprinting() ? 1 : 0);
+		}
+		return;
+	}
 	// Modo 3 = vitrine: círculo menor e câmera de lado (para ver a marcha bípede/quadrúpede).
 	const float Yaw = AutoMoveTime * (AutoMoveMode == 3 ? 55.f : 25.f);
 	SetControlRotation(FRotator(-8.f, Yaw + (AutoMoveMode == 3 ? 80.f : 0.f), 0.f));

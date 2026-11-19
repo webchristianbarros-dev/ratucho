@@ -148,6 +148,11 @@ bool URatWeaponComponent::CanFireNow(double Now) const
 	{
 		return false;
 	}
+	// Mãos ocupadas segurando o queijo: não atira (pode jogar o queijo com G).
+	if (Rat->IsCarryingCheese())
+	{
+		return false;
+	}
 	if (const ARatuchoGameState* GS = GetWorld()->GetGameState<ARatuchoGameState>())
 	{
 		if (GS->Phase != ERatMatchPhase::InProgress)
@@ -168,7 +173,7 @@ void URatWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	{
 		return;
 	}
-	if (!bTriggerHeld || Rat->IsDead())
+	if (!bTriggerHeld || Rat->IsDead() || Rat->IsCarryingCheese())
 	{
 		return;
 	}

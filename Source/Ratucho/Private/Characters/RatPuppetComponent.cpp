@@ -78,6 +78,7 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 	Air = FMath::FInterpTo(Air, (In.bFalling && !In.bClimbing) ? 1.f : 0.f, Dt, 9.f);
 	Climb = FMath::FInterpTo(Climb, In.bClimbing ? 1.f : 0.f, Dt, 10.f);
 	Dead = FMath::FInterpTo(Dead, In.bDead ? 1.f : 0.f, Dt, 6.f);
+	Hold = FMath::FInterpTo(Hold, (In.bCarryingCheese && !In.bDead) ? 1.f : 0.f, Dt, 8.f);
 
 	const float CycleLen = FMath::Lerp(WalkCycleLength, RunCycleLength, Quad);
 	Phase = FMath::Fmod(Phase + In.Speed2D / CycleLen * Dt * (1.f - Air * 0.8f), 2.f * PI);
@@ -98,24 +99,29 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 	auto Move3 = [&](FName Bone, const FVector& V) { const int32 i = B(Bone); if (i != INDEX_NONE) { T[i] += V; } };
 
 	// ---- Bípede: passos curtos e rápidos, corpo balançando -----------------
-	const float LegA = 32.f * Walk;
+	// passos curtos de roedor: coxa avança, joelho dobra na volta, pé acompanha (sem patinar)
+	const float LegA = 34.f * Walk;
 	Rot("thigh_l", Lean(LegA * S));
 	Rot("thigh_r", Lean(-LegA * S));
-	Rot("calf_l", Lean(FMath::Max(0.f, -C) * 45.f * Walk));
-	Rot("calf_r", Lean(FMath::Max(0.f, C) * 45.f * Walk));
-	Rot("foot_l", Lean(-LegA * S * 0.5f));
-	Rot("foot_r", Lean(LegA * S * 0.5f));
-	Move3("pelvis", FVector(0.f, 0.f, (FMath::Abs(S) * 2.8f - 1.f) * Walk));
-	Rot("pelvis", Roll(5.f * S * Walk) * Lean(4.f * Walk));
-	Rot("spine", Lean(6.f * Walk) * Yaw(-6.f * S * Walk));
-	Rot("chest", Yaw(5.f * S * Walk) * Lean(2.f * Breath * (1.f - Move)));
-	Rot("head", Lean(-8.f * Walk + 1.5f * Breath) * Roll(-3.f * S * Walk));
-	// braços seguram a arma: leve balanço e mira acompanha o pitch da câmera
-	const float AimLean = -FMath::Clamp(In.AimPitch, -40.f, 40.f) * 0.5f * (1.f - Quad);
-	for (const TCHAR* Arm : { TEXT("upperarm_l"), TEXT("upperarm_r") })
-	{
-		Rot(Arm, Lean(AimLean + 3.f * FMath::Abs(S) * Walk - In.RecoilAlpha * 8.f));
-	}
+	Rot("calf_l", Lean(FMath::Max(0.f, -C) * 55.f * Walk));
+	Rot("calf_r", Lean(FMath::Max(0.f, C) * 55.f * Walk));
+	Rot("foot_l", Lean(-LegA * S * 0.6f));
+	Rot("foot_r", Lean(LegA * S * 0.6f));
+	// bob vertical suave (2x por ciclo) e balanço de quadril pequeno
+	Move3("pelvis", FVector(0.f, 0.f, (FMath::Abs(S) * 1.6f - 0.6f) * Walk));
+	Rot("pelvis", Roll(3.f * S * Walk) * Lean(5.f * Walk));
+	Rot("spine", Lean(4.f * Walk) * Yaw(-4.f * S * Walk));
+	Rot("chest", Yaw(3.f * S * Walk) * Lean(2.f * Breath * (1.f - Move)));
+	Rot("head", Lean(-6.f * Walk + 1.5f * Breath) * Roll(-2.f * S * Walk));
+
+	// braços: segurando a arma (mãos juntas à frente, mira acompanha a câmera) OU o queijo (abraçado à frente)
+	const float AimLean = -FMath::Clamp(In.AimPitch, -40.f, 40.f) * 0.5f * (1.f - Quad) * (1.f - Hold);
+	const float Gun = (1.f - Hold) * (1.f - Quad) * (1.f - Climb);
+	const float HoldW = Hold * (1.f - Quad) * (1.f - Climb);
+	Rot("upperarm_l", Yaw(14.f * Gun + 22.f * HoldW) * Lean(AimLean + 2.f * FMath::Abs(S) * Walk - In.RecoilAlpha * 8.f - 18.f * HoldW));
+	Rot("upperarm_r", Yaw(-14.f * Gun - 22.f * HoldW) * Lean(AimLean + 2.f * FMath::Abs(S) * Walk - In.RecoilAlpha * 8.f - 18.f * HoldW));
+	Rot("lowerarm_l", Yaw(10.f * Gun + 28.f * HoldW));
+	Rot("lowerarm_r", Yaw(-10.f * Gun - 28.f * HoldW));
 	Rot("chest", Lean(-In.RecoilAlpha * 5.f));
 
 	// ---- Quatro patas: corpo deita para frente e galopa -------------------
@@ -123,20 +129,25 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 	{
 		const float Q = Quad;
 		const float G = FMath::Sin(Phase);
-		Rot("pelvis", Lean(72.f * Q));
-		Move3("root", FVector(0.f, 0.f, -12.f * Q + 3.f * FMath::Abs(G) * Run));
-		Rot("spine", Lean(10.f * G * Run));
-		Rot("head", Lean(-62.f * Q + 6.f * G * Run));
+		// corpo deitado na horizontal (galope de roedor), quadril mais baixo para as patas da frente tocarem o chão
+		Rot("pelvis", Lean(84.f * Q));
+		Move3("root", FVector(0.f, 0.f, -17.f * Q + 3.f * FMath::Abs(G) * Run));
+		Rot("spine", Lean((4.f + 9.f * G) * Run));
+		Rot("chest", Lean(-6.f * Q));
+		Rot("head", Lean(-74.f * Q + 6.f * G * Run));
 		// patas traseiras: voltam a apontar para baixo + galope
-		Rot("thigh_l", Lean(-72.f * Q + 42.f * G * Run));
-		Rot("thigh_r", Lean(-72.f * Q + 42.f * FMath::Sin(Phase + 0.4f) * Run));
+		Rot("thigh_l", Lean(-84.f * Q + 42.f * G * Run));
+		Rot("thigh_r", Lean(-84.f * Q + 42.f * FMath::Sin(Phase + 0.4f) * Run));
 		Rot("calf_l", Lean(FMath::Max(0.f, -FMath::Cos(Phase)) * 50.f * Run));
 		Rot("calf_r", Lean(FMath::Max(0.f, -FMath::Cos(Phase + 0.4f)) * 50.f * Run));
-		// patas dianteiras (braços) em contrafase
-		Rot("upperarm_l", Lean(-10.f * Q - 45.f * FMath::Sin(Phase + PI) * Run));
-		Rot("upperarm_r", Lean(-10.f * Q - 45.f * FMath::Sin(Phase + PI + 0.4f) * Run));
-		Rot("lowerarm_l", Lean(-35.f * Q));
-		Rot("lowerarm_r", Lean(-35.f * Q));
+		// patas dianteiras (braços): com o corpo deitado, apontam para o CHÃO e galopam em contrafase
+		// (o tronco deitado já joga o braço para trás: gira -65° para ele apontar para baixo/à frente)
+		Rot("upperarm_l", Lean(-72.f * Q + 38.f * FMath::Sin(Phase + PI) * Run));
+		Rot("upperarm_r", Lean(-72.f * Q + 38.f * FMath::Sin(Phase + PI + 0.4f) * Run));
+		Rot("lowerarm_l", Lean(45.f * Q - FMath::Max(0.f, FMath::Cos(Phase + PI)) * 30.f * Run));
+		Rot("lowerarm_r", Lean(45.f * Q - FMath::Max(0.f, FMath::Cos(Phase + PI + 0.4f)) * 30.f * Run));
+		Rot("hand_l", Lean(-25.f * Q));
+		Rot("hand_r", Lean(-25.f * Q));
 		Rot("ear_l", Lean(-25.f * Q));
 		Rot("ear_r", Lean(-25.f * Q));
 	}
@@ -209,26 +220,39 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 
 	// ---- Arma: entre as mãos (bípede) ou nas costas (quatro patas) ----------
 	const int32 HL = B("hand_l"), HR = B("hand_r"), CH = B("chest");
+	const int32 LL = B("lowerarm_l"), LR = B("lowerarm_r");
 	FVector HandMid = FVector(0.f, 20.f, 34.f);
 	if (HL != INDEX_NONE && HR != INDEX_NONE)
 	{
-		HandMid = (Comp[HL].GetLocation() + Comp[HR].GetLocation()) * 0.5f;
+		// O osso da mão começa no pulso: a palma fica ~5 cm adiante, na direção do antebraço.
+		auto Palm = [&](int32 H, int32 L)
+		{
+			const FVector W = Comp[H].GetLocation();
+			const FVector Dir = L != INDEX_NONE ? (W - Comp[L].GetLocation()).GetSafeNormal() : Fwd;
+			return W + Dir * 5.f;
+		};
+		HandMid = (Palm(HL, LL) + Palm(HR, LR)) * 0.5f;
 	}
 	const FQuat AimQ = Lean(-FMath::Clamp(In.AimPitch, -40.f, 40.f) * 0.6f);
-	const FTransform Held(AimQ, HandMid + FVector(-4.f, 2.f, 0.f));
+	const FTransform Held(AimQ, HandMid + FVector(0.f, 1.f, 1.f));
 	FTransform Back = Held;
 	if (CH != INDEX_NONE)
 	{
 		// presa às costas, alinhada ao tronco
 		const FQuat TorsoQ = D[B("pelvis")] * D[B("spine")];
-		Back = FTransform(TorsoQ * FQuat(Fwd, FMath::DegreesToRadians(90.f)), Comp[CH].GetLocation() + TorsoQ.RotateVector(FVector(0.f, -14.f, 4.f)));
+		// atravessada nas costas (diagonal), abaixo dos ombros — não "chifres" na cabeça
+		Back = FTransform(TorsoQ * FQuat(Fwd, FMath::DegreesToRadians(90.f)) * FQuat(Right, FMath::DegreesToRadians(35.f)),
+			Comp[CH].GetLocation() + TorsoQ.RotateVector(FVector(0.f, -13.f, -9.f)));
 	}
-	WeaponXf.Blend(Held, Back, FMath::Clamp(Quad + Climb, 0.f, 1.f));
+	// Arma nas costas ao correr de 4 patas, escalar ou segurar o queijo (mãos ocupadas).
+	WeaponXf.Blend(Held, Back, FMath::Clamp(Quad + Climb + Hold, 0.f, 1.f));
 
-	// Queijo: acima da mochila, acompanha o tronco.
+	// Queijo: abraçado nas mãos à frente da barriga; vai para as costas ao correr/escalar.
 	if (CH != INDEX_NONE)
 	{
 		const FQuat TorsoQ = D[B("pelvis")] * D[B("spine")];
-		CheeseXf = FTransform(TorsoQ, Comp[CH].GetLocation() + TorsoQ.RotateVector(FVector(0.f, -12.f, 26.f)));
+		const FTransform OnBack(TorsoQ, Comp[CH].GetLocation() + TorsoQ.RotateVector(FVector(0.f, -16.f, 6.f)));
+		const FTransform InHands(TorsoQ, HandMid + TorsoQ.RotateVector(FVector(0.f, 4.f, -2.f)));
+		CheeseXf.Blend(InHands, OnBack, FMath::Clamp(Quad + Climb, 0.f, 1.f));
 	}
 }

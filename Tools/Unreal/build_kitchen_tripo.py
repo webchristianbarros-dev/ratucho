@@ -64,6 +64,77 @@ def box(label, center, size, material, rot=(0, 0, 0), folder="Room", collision=T
     return a
 
 
+# Cores de tinta por móvel (a madeira e o desgaste ficam; só a parte pintada muda) — cozinha de fazenda colorida.
+PAINTS = {
+    "Sage": (0.36, 0.5, 0.4), "Cream": (0.86, 0.78, 0.6), "Blue": (0.24, 0.38, 0.56), "Mustard": (0.86, 0.62, 0.2),
+    "Mint": (0.5, 0.74, 0.66), "Brick": (0.62, 0.24, 0.18), "Walnut": (0.42, 0.25, 0.14), "Enamel": (0.93, 0.9, 0.84),
+}
+KIT_PAINT = {
+    "SM_KK_Pantry": "Blue", "SM_KK_Stove": "Enamel", "SM_KK_Sink": "Sage", "SM_KK_BaseDrawers": "Sage",
+    "SM_KK_WallCabinetA": "Cream", "SM_KK_WallCabinetB": "Cream", "SM_KK_GlassCabinet": "Mustard",
+    "SM_KK_LowCounter": "Brick", "SM_KK_DrawerCabinetOpen": "Mint", "SM_KK_BaseCabinetOpen": "Mustard",
+    "SM_KK_BaseCabinetB": "Blue", "SM_KK_WallCabinetLong": "Sage", "SM_KK_WallHutch": "Brick",
+    "SM_KK_DiningTable": "Walnut", "SM_KK_Workbench": "Walnut", "SM_KK_OpenShelf": "Cream",
+    "SM_KK_WallShelfHooks": "Walnut", "SM_KK_BreadBox": "Walnut", "SM_KK_SpiceRack": "Walnut",
+}
+PAINT_MIS = {}
+
+
+def ensure_paints():
+    parent = unreal.load_asset("/Game/Ratucho/Materials/Master/M_TripoPaint")
+    kit_tex = unreal.load_asset("/Game/Ratucho/Assets/Textures/Tripo/T_KitchenKit_D")
+    for k, c in PAINTS.items():
+        name = "MI_KK_" + k; path = "/Game/Ratucho/Materials/Tripo/" + name
+        mi = unreal.load_asset(path) if EAL.does_asset_exist(path) else \
+            ATOOLS.create_asset(name, "/Game/Ratucho/Materials/Tripo", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        MEL.set_material_instance_parent(mi, parent)
+        MEL.set_material_instance_texture_parameter_value(mi, "BaseColor", kit_tex)
+        MEL.set_material_instance_vector_parameter_value(mi, "PaintColor", unreal.LinearColor(*c, 1.0))
+        MEL.set_material_instance_scalar_parameter_value(mi, "PaintAmount", 0.92)
+        MEL.set_material_instance_scalar_parameter_value(mi, "Roughness", 0.62)
+        EAL.save_loaded_asset(mi)
+        PAINT_MIS[k] = mi
+
+
+def import_polyhaven():
+    """Texturas CC0 do Poly Haven (piso xadrez, reboco, madeira) -> instâncias do material de mundo (projeção sem UV)."""
+    import os
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "SourceArt", "Textures", "PolyHaven"))
+    dst = "/Game/Ratucho/Assets/Textures/PolyHaven"
+    tasks = []
+    for pid in ("floor_tiles_06", "painted_plaster_wall", "oak_wood_planks"):
+        for suf in ("D", "N"):
+            f = os.path.join(root, pid, "T_PH_%s_%s.jpg" % (pid, suf))
+            if os.path.exists(f) and not EAL.does_asset_exist("%s/T_PH_%s_%s" % (dst, pid, suf)):
+                t = unreal.AssetImportTask()
+                for k, v in (("filename", f), ("destination_path", dst), ("replace_existing", True), ("automated", True), ("save", True)):
+                    t.set_editor_property(k, v)
+                tasks.append(t)
+    ATOOLS.import_asset_tasks(tasks)
+    for pid in ("floor_tiles_06", "painted_plaster_wall", "oak_wood_planks"):
+        n = unreal.load_asset("%s/T_PH_%s_N" % (dst, pid))
+        if n:
+            n.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+            n.set_editor_property("srgb", False); EAL.save_loaded_asset(n)
+    world = unreal.load_asset("/Game/Ratucho/Materials/Master/M_RatWorld")
+    def wmi(name, pid, tint, tile, rough, spec=0.5):
+        path = INST + name
+        mi = unreal.load_asset(path) if EAL.does_asset_exist(path) else \
+            ATOOLS.create_asset(name, INST.rstrip("/"), unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        MEL.set_material_instance_parent(mi, world)
+        MEL.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(*tint, 1.0))
+        MEL.set_material_instance_texture_parameter_value(mi, "BaseTex", unreal.load_asset("%s/T_PH_%s_D" % (dst, pid)))
+        MEL.set_material_instance_texture_parameter_value(mi, "NormalTex", unreal.load_asset("%s/T_PH_%s_N" % (dst, pid)))
+        MEL.set_material_instance_scalar_parameter_value(mi, "TileSize", tile)
+        MEL.set_material_instance_scalar_parameter_value(mi, "Roughness", rough)
+        MEL.set_material_instance_scalar_parameter_value(mi, "Specular", spec)
+        EAL.save_loaded_asset(mi)
+        return mi
+    return {"floor": wmi("MI_PH_FloorChecker", "floor_tiles_06", (1.05, 0.98, 0.9), 2400.0, 0.28, 0.7),
+            "wall": wmi("MI_PH_WallPlaster", "painted_plaster_wall", (1.0, 0.86, 0.68), 1600.0, 0.9),
+            "wood": wmi("MI_PH_OakPlanks", "oak_wood_planks", (1.0, 0.92, 0.82), 900.0, 0.55)}
+
+
 def mesh(path, label, loc, yaw=0.0, scale=1.0, folder="Kitchen"):
     m = unreal.load_asset(path)
     if not m:
@@ -72,6 +143,9 @@ def mesh(path, label, loc, yaw=0.0, scale=1.0, folder="Kitchen"):
     a.set_actor_label(label); a.set_folder_path(folder)
     a.set_actor_scale3d(unreal.Vector(scale, scale, scale))
     a.static_mesh_component.set_static_mesh(m)
+    paint = KIT_PAINT.get(path.split("/")[-1])
+    if paint and paint in PAINT_MIS:
+        a.static_mesh_component.set_material(0, PAINT_MIS[paint])
     return a
 
 
@@ -121,6 +195,16 @@ def climb(label, face_point, normal_yaw, width, height, base_z=0.0):
     proxy.set_editor_property("point_links", [link])
 
 
+def tunnel(label, display, loc, yaw, order, hole_mi):
+    """Buraco de rato: rato dentro do gatilho + E = sai no próximo buraco da rede (por dentro dos móveis)."""
+    t = EAS.spawn_actor_from_class(unreal.RatTunnel, unreal.Vector(loc[0], loc[1], 60.0), unreal.Rotator(0, 0, yaw))
+    t.set_actor_label(label); t.set_folder_path("Gameplay/Tunnels")
+    t.set_editor_property("display_name", unreal.Text(display))
+    t.set_editor_property("order", order)
+    t.get_editor_property("hole").set_material(0, hole_mi)
+    return t
+
+
 def spawn_point(label, loc):
     a = EAS.spawn_actor_from_class(unreal.RatSpawnPoint, unreal.Vector(*loc), unreal.Rotator(0, 0, 0))
     a.set_actor_label(label); a.set_folder_path("Gameplay/RatSpawns")
@@ -141,8 +225,10 @@ def build():
     EAS.destroy_actors(doomed)
     log("mapa limpo (%d atores)" % len(doomed))
 
-    floor_m, wall_m = mat("MI_W_FloorTile"), mat("MI_W_Plaster")
-    base_m = mat("MI_GB_Baseboard"); wood_m = mat("MI_GB_WoodLight")
+    ensure_paints()
+    ph = import_polyhaven()
+    floor_m, wall_m = ph["floor"], ph["wall"]
+    base_m = ph["wood"]; wood_m = ph["wood"]
     sky_m = solid_mi("MI_SkyWindow", (0.55, 0.74, 1.0), emissive=2.5)
     frame_m = solid_mi("MI_WindowFrame", (0.93, 0.9, 0.84), rough=0.5)
 
@@ -188,8 +274,7 @@ def build():
     mesh(KIT + "SM_KK_Workbench", "Workbench", (wb[0], wb[1], 0), 90)
     mesh(KIT + "SM_KK_BreadBox", "BreadBox", (wb[0], wb[1] + 150, dims("SM_KK_Workbench")[2] + 2), 105)
     mesh(KIT + "SM_KK_SpiceRack", "SpiceRack", (RX - 380, -RY + 900, dims("SM_KK_Stove")[2] + 2), 0)
-    mesh(PROPS + "SM_ToyPlane", "ToyPlane", (-800, -500, 0), -35, folder="Props")
-    mesh(PROPS + "SM_CheeseCube", "CheeseDecor", (RX - 500, -RY + 260, dims("SM_KK_Pantry")[2] + 1), 20, scale=1.8, folder="Props")
+    # (avião, capacete, vestido e móvel quebrado ficam guardados para momentos oportunos)
 
 
     # --- escaladas: frentes de móveis de base, pernas/lados da mesa e da ilha, estante ------------
@@ -202,6 +287,17 @@ def build():
     ww, wd, wh = dims("SM_KK_Workbench")
     climb("Climb_Workbench", (wb[0] - wd / 2, wb[1]), 180, 260, wh)
     climb("Climb_Bookcase", (400, RY - 320 - 310), 270, 300, 1300)
+
+    # --- túneis: os móveis se conectam por dentro (esconder e sair em outro lugar) -------------
+    hole_mi = solid_mi("MI_TunnelHole", (0.012, 0.008, 0.006), rough=1.0)
+    sink_y = north[2][1][1]; pantry_y = north[0][1][1]
+    tunnel("Tunnel_ArmarioAberto", "Armário aberto", (south[0][1][0] - 250, south[0][1][1], 0), 0, 0, hole_mi)
+    tunnel("Tunnel_Gaveteiro", "Gaveteiro", (west[1][1][0], west[1][1][1] - 280, 0), 90, 1, hole_mi)
+    # (a boca do buraco fica 45 cm "atrás" do ator: -46 encosta o arco na face do móvel)
+    tunnel("Tunnel_Despensa", "Despensa", (north[0][1][0] - 46, pantry_y, 0), 180, 2, hole_mi)
+    tunnel("Tunnel_Pia", "Pia", (north[2][1][0] - 46, sink_y, 0), 180, 3, hole_mi)
+    tunnel("Tunnel_Prateleira", "Prateleira", (950, RY - 160, 0), 270, 4, hole_mi)
+    tunnel("Tunnel_Estante", "Estante", (400, RY - 320 - 311 - 46, 0), 270, 5, hole_mi)
 
     # --- spawns e queijo ------------------------------------------------------------------
     floor_spots = [(-900, -600), (0, -600), (600, -600), (-900, 600), (-500, 1100), (-1300, 300), (-1300, 1000),

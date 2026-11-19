@@ -16,6 +16,10 @@
 #include "Player/RatPlayerState.h"
 #include "UI/RatSfx.h"
 #include "World/ClimbVolume.h"
+#include "World/RatTunnel.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/StaticMeshComponent.h"
 
 namespace HudColors
 {
@@ -380,60 +384,88 @@ void ARatHUD::DrawActionSlots(ARatCharacter* Me)
 		return;
 	}
 	const URatWeaponComponent* Weapon = Me->GetWeapon();
-	const float Sz = 66.f * S();
-	const float Gap = 12.f * S();
-	const float X0 = 26.f * S();
-	const float Y0 = Canvas->ClipY - Sz - 46.f * S();
-	struct FSlot { FString Key; FString Label; FString Count; FLinearColor Color; bool bActive; };
-	const FRatWeaponStats& St = Weapon->GetStats();
-	const bool bCaps = Weapon->GetWeaponType() == ERatWeaponType::CapBlaster;
-	TArray<FSlot> Slots;
-	Slots.Add({ TEXT("LMB"), bCaps ? TEXT("TAMP.") : TEXT("ROLHA"), Weapon->IsReloading() ? TEXT("...") : FString::FromInt(Weapon->GetAmmo()), bCaps ? FLinearColor(0.38f, 0.98f, 0.18f) : FLinearColor(0.72f, 0.52f, 0.3f), true });
-	Slots.Add({ TEXT("E"), TEXT("PEGAR"), TEXT(""), HudColors::Cheese, false });
-	Slots.Add({ TEXT("G"), TEXT("LANÇAR"), TEXT(""), FLinearColor(1.f, 0.55f, 0.2f), Me->IsCarryingCheese() });
-	Slots.Add({ TEXT("R"), TEXT("RECARR."), TEXT(""), FLinearColor(0.6f, 0.8f, 1.f), Weapon->IsReloading() });
-	for (int32 i = 0; i < Slots.Num(); ++i)
+	const FLinearColor Wood(0.16f, 0.1f, 0.06f, 0.82f);
+	const FLinearColor WoodLight(0.27f, 0.18f, 0.11f, 0.9f);
+	const FLinearColor Cream(0.98f, 0.93f, 0.82f);
+
+	// ---- Cartão de status (canto inferior esquerdo): retrato, nome do personagem e vida --------
+	const ARatPlayerState* MyPS = Me->GetPlayerState<ARatPlayerState>();
+	const float CardW = 300.f * S(), CardH = 86.f * S();
+	const float CardX = 24.f * S(), CardY = Canvas->ClipY - CardH - 24.f * S();
+	RoundPanel(CardX, CardY, CardW, CardH, 16.f * S(), Wood);
+	const FLinearColor Fur = MyPS ? MyPS->RatColor : FLinearColor(0.6f, 0.5f, 0.4f);
+	RatAvatar(FVector2D(CardX + 44.f * S(), CardY + CardH * 0.5f), 30.f * S(), Fur, true);
+	const FString CharName = MyPS ? RatuchoDefaults::CharacterDisplayName(MyPS->Character).ToString() : FString(TEXT("Rato"));
+	Text(CharName, CardX + 88.f * S(), CardY + 14.f * S(), Cream, 0.95f);
+	const float Frac = FMath::Clamp(Me->GetHealth() / Me->GetMaxHealth(), 0.f, 1.f);
+	const float BarX = CardX + 88.f * S(), BarY = CardY + 50.f * S(), BarW = CardW - 106.f * S(), BarH = 16.f * S();
+	RoundPanel(BarX, BarY, BarW, BarH, BarH * 0.5f, FLinearColor(0.f, 0.f, 0.f, 0.55f));
+	if (Frac > 0.01f)
 	{
-		const FSlot& Sl = Slots[i];
-		const float X = X0 + i * (Sz + Gap);
-		RoundPanel(X - 3.f * S(), Y0 - 3.f * S(), Sz + 6.f * S(), Sz + 6.f * S(), 12.f * S(), Sl.bActive ? Sl.Color : FLinearColor(0.85f, 0.85f, 0.85f, 0.5f));
-		RoundPanel(X, Y0, Sz, Sz, 10.f * S(), FLinearColor(0.12f, 0.2f, 0.24f, 0.88f));
-		// ícone simples por slot
-		const FVector2D C(X + Sz * 0.5f, Y0 + Sz * 0.42f);
-		if (i == 0)
+		RoundPanel(BarX, BarY, FMath::Max(BarH, BarW * Frac), BarH, BarH * 0.5f, Frac > 0.35f ? HudColors::Health : HudColors::HealthLow);
+	}
+	Text(FString::Printf(TEXT("%.0f"), Me->GetHealth()), BarX + BarW - 6.f * S(), BarY + BarH * 0.5f, HudColors::White, 0.62f, false, true);
+	if (Me->IsInvulnerable())
+	{
+		Text(TEXT("PROTEGIDO"), CardX + CardW - 12.f * S(), CardY + 22.f * S(), HudColors::Local, 0.6f, false, true);
+	}
+
+	// ---- Armas (centro inferior): 1 estilingue, 2 lançador; ativa em destaque com munição ------
+	struct FCard { ERatWeaponType Type; const TCHAR* Name; const TCHAR* Key; FLinearColor Accent; };
+	const FCard Cards[2] = {
+		{ ERatWeaponType::Slingshot, TEXT("Estilingue"), TEXT("1"), FLinearColor(0.85f, 0.6f, 0.32f) },
+		{ ERatWeaponType::CapBlaster, TEXT("Lançador"), TEXT("2"), FLinearColor(0.45f, 0.95f, 0.3f) } };
+	const float CW = 178.f * S(), CH = 78.f * S(), Gap = 14.f * S();
+	const float X0 = Canvas->ClipX * 0.5f - CW - Gap * 0.5f;
+	const float Y0 = Canvas->ClipY - CH - 24.f * S();
+	const bool bHandsBusy = Me->IsCarryingCheese();
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const FCard& Cd = Cards[i];
+		const bool bActive = Weapon->GetWeaponType() == Cd.Type;
+		const float X = X0 + i * (CW + Gap);
+		const float Lift = bActive ? 8.f * S() : 0.f;
+		RoundPanel(X - 3.f * S(), Y0 - Lift - 3.f * S(), CW + 6.f * S(), CH + 6.f * S(), 15.f * S(),
+			bActive ? (bHandsBusy ? FLinearColor(0.5f, 0.5f, 0.5f, 0.8f) : HudColors::Cheese) : FLinearColor(0.f, 0.f, 0.f, 0.35f));
+		RoundPanel(X, Y0 - Lift, CW, CH, 13.f * S(), bActive ? WoodLight : Wood);
+		// ícone da arma
+		const FVector2D IC(X + 40.f * S(), Y0 - Lift + CH * 0.5f);
+		if (Cd.Type == ERatWeaponType::Slingshot)
 		{
-			Panel(C.X - 18.f * S(), C.Y - 6.f * S(), 36.f * S(), 12.f * S(), Sl.Color);
-			Panel(C.X - 12.f * S(), C.Y + 4.f * S(), 9.f * S(), 12.f * S(), FLinearColor(0.15f, 0.2f, 0.15f));
-			Circle(FVector2D(C.X + 18.f * S(), C.Y), 7.f * S(), FLinearColor(1.f, 0.5f, 0.1f), 12);
-		}
-		else if (i == 1 || i == 2)
-		{
-			CheeseIcon(C, 15.f * S());
+			// forquilha de madeira + elástico
+			DrawLine(IC.X, IC.Y + 18.f * S(), IC.X, IC.Y, Cd.Accent, 6.f * S());
+			DrawLine(IC.X, IC.Y, IC.X - 12.f * S(), IC.Y - 16.f * S(), Cd.Accent, 5.f * S());
+			DrawLine(IC.X, IC.Y, IC.X + 12.f * S(), IC.Y - 16.f * S(), Cd.Accent, 5.f * S());
+			DrawLine(IC.X - 12.f * S(), IC.Y - 16.f * S(), IC.X + 12.f * S(), IC.Y - 16.f * S(), FLinearColor(0.9f, 0.2f, 0.15f), 2.f * S());
 		}
 		else
 		{
-			Ring(C, 14.f * S(), 4.f * S(), Sl.Color);
+			Panel(IC.X - 20.f * S(), IC.Y - 8.f * S(), 40.f * S(), 13.f * S(), Cd.Accent);
+			Panel(IC.X - 14.f * S(), IC.Y + 3.f * S(), 10.f * S(), 15.f * S(), FLinearColor(0.15f, 0.3f, 0.12f));
+			Circle(FVector2D(IC.X + 21.f * S(), IC.Y - 1.5f * S()), 7.f * S(), FLinearColor(1.f, 0.55f, 0.1f), 12);
 		}
-		Text(Sl.Label, X + Sz * 0.5f, Y0 + Sz - 14.f * S(), HudColors::White, 0.5f, true, true);
-		if (!Sl.Count.IsEmpty())
+		Text(Cd.Name, X + 76.f * S(), Y0 - Lift + 18.f * S(), bActive ? Cream : HudColors::Dim, 0.72f, false, true);
+		if (bActive)
 		{
-			Circle(FVector2D(X + Sz - 6.f * S(), Y0 + 8.f * S()), 13.f * S(), FLinearColor(0.1f, 0.1f, 0.1f, 0.9f), 16);
-			Text(Sl.Count, X + Sz - 6.f * S(), Y0 + 8.f * S(), HudColors::White, 0.6f, true, true);
+			const FString Ammo = Weapon->IsReloading() ? FString(TEXT("recarregando")) :
+				FString::Printf(TEXT("%d / %d"), Weapon->GetAmmo(), Weapon->GetStats().MagazineSize);
+			Text(Ammo, X + 76.f * S(), Y0 - Lift + 50.f * S(), Weapon->GetAmmo() == 0 ? HudColors::HealthLow : HudColors::White,
+				Weapon->IsReloading() ? 0.62f : 1.05f, false, true);
+			if (Weapon->IsReloading())
+			{
+				Panel(X + 12.f * S(), Y0 - Lift + CH - 10.f * S(), (CW - 24.f * S()) * Weapon->GetReloadProgress(), 4.f * S(), HudColors::Cheese);
+			}
 		}
-		// tecla
-		RoundPanel(X + Sz * 0.5f - 18.f * S(), Y0 + Sz + 8.f * S(), 36.f * S(), 24.f * S(), 5.f * S(), FLinearColor(0.95f, 0.95f, 0.95f, 0.95f));
-		Text(Sl.Key, X + Sz * 0.5f, Y0 + Sz + 20.f * S(), FLinearColor(0.08f, 0.08f, 0.08f), 0.55f, true, true);
+		// tecla da arma
+		Circle(FVector2D(X + CW - 16.f * S(), Y0 - Lift + 16.f * S()), 12.f * S(), bActive ? HudColors::Cheese : FLinearColor(1.f, 1.f, 1.f, 0.25f), 16);
+		Text(Cd.Key, X + CW - 16.f * S(), Y0 - Lift + 16.f * S(), FLinearColor(0.08f, 0.06f, 0.04f), 0.62f, true, true);
 	}
-	// recarga: barra sobre o slot da arma
-	if (Weapon->IsReloading())
+	if (bHandsBusy)
 	{
-		Panel(X0, Y0 - 12.f * S(), Sz * Weapon->GetReloadProgress(), 5.f * S(), HudColors::Cheese);
+		const float CX = Canvas->ClipX * 0.5f;
+		RoundPanel(CX - 190.f * S(), Y0 - 52.f * S(), 380.f * S(), 34.f * S(), 17.f * S(), FLinearColor(0.55f, 0.38f, 0.02f, 0.85f));
+		Text(TEXT("Mãos ocupadas com o queijo  •  [G] lançar"), CX, Y0 - 35.f * S(), HudColors::White, 0.68f, true, true);
 	}
-	if (Me->IsInvulnerable())
-	{
-		Text(TEXT("PROTEGIDO"), X0, Y0 - 34.f * S(), HudColors::Local, 0.7f);
-	}
-	(void)St;
 }
 
 void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
@@ -456,26 +488,42 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 		return C + M;
 	};
 
-	Circle(C, R + 5.f * S(), FLinearColor(0.95f, 0.95f, 0.95f, 0.9f), 40);
-	Circle(C, R, FLinearColor(0.12f, 0.12f, 0.14f, 0.85f), 40);
+	Circle(C, R + 5.f * S(), FLinearColor(0.98f, 0.93f, 0.82f, 0.9f), 40);
+	Circle(C, R, FLinearColor(0.16f, 0.1f, 0.06f, 0.85f), 40);
 
-	// Planta simplificada da Cozinha (retângulos dos móveis principais)
-	struct FBoxXY { float X0, Y0, X1, Y1; FLinearColor Col; };
-	static const FBoxXY Boxes[] = {
-		{ -1500, -1200, 1500, 1200, FLinearColor(0.38f, 0.32f, 0.28f, 0.55f) },  // piso
-		{ 1020, -1180, 1500, 500, FLinearColor(0.42f, 0.7f, 0.68f, 0.8f) },      // bancada
-		{ 940, 760, 1460, 1200, FLinearColor(0.9f, 0.9f, 0.92f, 0.8f) },         // geladeira
-		{ -900, -400, 300, 400, FLinearColor(0.6f, 0.38f, 0.2f, 0.8f) },         // mesa
-		{ -490, 490, -110, 870, FLinearColor(0.75f, 0.42f, 0.24f, 0.8f) },       // cadeira N
-		{ -490, -870, -110, -490, FLinearColor(0.75f, 0.42f, 0.24f, 0.8f) },     // cadeira S
-		{ -1480, -600, -1280, -100, FLinearColor(0.78f, 0.58f, 0.36f, 0.8f) },   // prateleira
-	};
-	for (const FBoxXY& Bx : Boxes)
+	// Planta da cozinha lida do próprio mapa (móveis no chão), cacheada na primeira vez.
+	if (!bMinimapCached)
 	{
-		const FVector2D A = ToMap(FVector(Bx.X0, Bx.Y0, 0)), B = ToMap(FVector(Bx.X1, Bx.Y0, 0));
-		const FVector2D Cc = ToMap(FVector(Bx.X1, Bx.Y1, 0)), D = ToMap(FVector(Bx.X0, Bx.Y1, 0));
-		Triangle(A, B, Cc, Bx.Col);
-		Triangle(A, Cc, D, Bx.Col);
+		bMinimapCached = true;
+		MinimapBoxes.Reset();
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+		{
+			const FString Label = It->GetName();
+			const UStaticMeshComponent* SMC = It->GetStaticMeshComponent();
+			if (!SMC || !SMC->GetStaticMesh())
+			{
+				continue;
+			}
+			const FString MeshName = SMC->GetStaticMesh()->GetName();
+			if (!MeshName.StartsWith(TEXT("SM_KK_")) && !MeshName.StartsWith(TEXT("SM_Bookcase")) && !MeshName.StartsWith(TEXT("SM_TrashCan")))
+			{
+				continue;
+			}
+			const FBox B = It->GetComponentsBoundingBox();
+			if (B.Min.Z > 200.f)
+			{
+				continue; // armários de parede (altos) não entram na planta do chão
+			}
+			MinimapBoxes.Add(FBox2D(FVector2D(B.Min), FVector2D(B.Max)));
+		}
+	}
+	for (const FBox2D& Bx : MinimapBoxes)
+	{
+		const FVector2D A = ToMap(FVector(Bx.Min.X, Bx.Min.Y, 0)), B = ToMap(FVector(Bx.Max.X, Bx.Min.Y, 0));
+		const FVector2D Cc = ToMap(FVector(Bx.Max.X, Bx.Max.Y, 0)), D = ToMap(FVector(Bx.Min.X, Bx.Max.Y, 0));
+		const FLinearColor Col(0.62f, 0.45f, 0.3f, 0.85f);
+		Triangle(A, B, Cc, Col);
+		Triangle(A, Cc, D, Col);
 	}
 
 	// Ratos visíveis (mesma regra dos nomes: linha de visão) + portador sempre
@@ -660,35 +708,33 @@ void ARatHUD::DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me)
 	{
 		return;
 	}
+	// Uma dica contextual por vez, num "balão" acima das armas.
 	const float CX = Canvas->ClipX * 0.5f;
-	float Y = Canvas->ClipY * 0.66f;
-	if (const ACheese* Cheese = GS->Cheese)
+	const float Y = Canvas->ClipY - 190.f * S();
+	FString Hint;
+	FLinearColor HintColor = HudColors::Cheese;
+	if (const ACheese* Cheese = GS->Cheese; Cheese && Cheese->IsFree() &&
+		FVector::Dist(Me->GetActorLocation(), Cheese->GetActorLocation()) <= Cheese->PickupRange)
 	{
-		if (Cheese->IsFree() && FVector::Dist(Me->GetActorLocation(), Cheese->GetActorLocation()) <= Cheese->PickupRange)
-		{
-			Text(TEXT("[E]  Pegar o queijo"), CX, Y, HudColors::Cheese, 1.2f, true, true);
-			Y += 40.f * S();
-		}
+		Hint = TEXT("[E]  Pegar o queijo");
 	}
-	// Dica de escalada (substitui as faixas verdes do greybox)
-	const URatMovementComponent* Move = Me->GetRatMovement();
-	if (Move && Move->IsClimbing())
+	else if (const ARatTunnel* Tunnel = Me->GetOverlappingTunnel())
 	{
-		Text(TEXT("W/S subir e descer  •  Espaço pular da parede"), CX, Y, FLinearColor(0.7f, 1.f, 0.7f), 0.75f, true, true);
+		const ARatTunnel* Dest = Tunnel->GetDestination();
+		Hint = Dest ? FString::Printf(TEXT("[E]  Atravessar por dentro  →  %s"), *Dest->DisplayName.ToString()) : FString(TEXT("Buraco de rato"));
+		HintColor = FLinearColor(0.85f, 0.95f, 1.f);
 	}
-	else
+	else if (const URatMovementComponent* Move = Me->GetRatMovement(); Move && Move->IsClimbing())
 	{
-		const UCapsuleComponent* Cap = Me->GetCapsuleComponent();
-		for (const AClimbVolume* V : TActorRange<AClimbVolume>(GetWorld()))
-		{
-			if (V && V->ContainsCapsule(Me->GetActorLocation(), Cap->GetScaledCapsuleRadius(), Cap->GetScaledCapsuleHalfHeight()))
-			{
-				Text(TEXT("Empurre contra a superfície para ESCALAR"), CX, Y, FLinearColor(0.7f, 1.f, 0.7f), 0.75f, true, true);
-				break;
-			}
-		}
+		Hint = TEXT("W/S subir e descer   •   Espaço pular da parede");
+		HintColor = FLinearColor(0.75f, 1.f, 0.75f);
 	}
-	Text(TEXT("TAB ranking  •  ESC menu"), CX, Canvas->ClipY - 20.f * S(), HudColors::Dim, 0.55f, true, true);
+	if (!Hint.IsEmpty())
+	{
+		const FVector2D TS = Measure(Hint, 0.85f);
+		RoundPanel(CX - TS.X * 0.5f - 22.f * S(), Y - TS.Y * 0.5f - 9.f * S(), TS.X + 44.f * S(), TS.Y + 18.f * S(), 18.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.55f));
+		Text(Hint, CX, Y, HintColor, 0.85f, true, true);
+	}
 }
 
 void ARatHUD::DrawDeathOverlay(const ARatuchoGameState* GS, ARatCharacter* Me)

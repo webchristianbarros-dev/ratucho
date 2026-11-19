@@ -41,6 +41,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ratucho") bool IsDead() const { return bIsDead; }
 	UFUNCTION(BlueprintPure, Category = "Ratucho") bool IsInvulnerable() const;
 	UFUNCTION(BlueprintPure, Category = "Ratucho") bool IsCarryingCheese() const { return bCarryingCheese; }
+
+	/** Buraco de rato em que o rato está agora (para o HUD e a interação E). */
+	class ARatTunnel* GetOverlappingTunnel() const;
 	USceneComponent* GetCheeseSocket() const { return CheeseSocket; }
 
 	/** Nome legível para HUD/feed. */
@@ -116,6 +119,10 @@ protected:
 	void Input_Reload(const FInputActionValue& Value);
 
 	UFUNCTION(Server, Reliable) void ServerInteract();
+	UFUNCTION(Server, Reliable) void ServerSelectWeapon(ERatWeaponType NewType);
+	void Input_Weapon1(const FInputActionValue& Value);
+	void Input_Weapon2(const FInputActionValue& Value);
+	void Input_WeaponNext(const FInputActionValue& Value);
 	UFUNCTION(Server, Reliable) void ServerThrowCheese();
 
 	UFUNCTION() void OnRep_Health(float OldHealth);

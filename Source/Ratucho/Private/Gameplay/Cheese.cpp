@@ -249,7 +249,7 @@ void ACheese::HandleProjectileStop(const FHitResult& ImpactResult)
 void ACheese::ApplyCarriedState(bool bCarried)
 {
 	Collision->SetCollisionEnabled(bCarried ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryOnly);
-	VisualRoot->SetRelativeScale3D(bCarried ? FVector(0.5f) : FVector(1.f));
+	VisualRoot->SetRelativeScale3D(bCarried ? FVector(0.38f) : FVector(1.f));
 	Glow->SetIntensity(bCarried ? 900.f : 1800.f);
 }
 

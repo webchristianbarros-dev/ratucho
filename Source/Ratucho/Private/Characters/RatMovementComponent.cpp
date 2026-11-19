@@ -146,6 +146,7 @@ bool URatMovementComponent::DoJump(bool bReplayingMoves, float DeltaTime)
 	{
 		// Pulo de parede: afasta da superfície e sobe.
 		Velocity = LastClimbNormal * WallJumpOutSpeed + FVector::UpVector * WallJumpUpSpeed;
+		ClimbCooldown = 0.4f;
 		SetMovementMode(MOVE_Falling);
 		return true;
 	}
@@ -177,6 +178,85 @@ FVector URatMovementComponent::GetInputDirection2D() const
 	FVector Dir = Acceleration / MaxAccel;
 	Dir.Z = 0.f;
 	return Dir.GetClampedToMaxSize(1.f);
+}
+
+bool URatMovementComponent::IsClimbableHit(const FHitResult& Hit) const
+{
+	if (!Hit.bBlockingHit)
+	{
+		return false;
+	}
+	// Parede quase vertical (não chão nem teto).
+	if (FMath::Abs(Hit.ImpactNormal.Z) > ClimbMaxNormalZ)
+	{
+		return false;
+	}
+	const AActor* A = Hit.GetActor();
+	if (A && (A->IsA<APawn>() || A->ActorHasTag(TEXT("NoClimb"))))
+	{
+		return false;
+	}
+	if (const UPrimitiveComponent* C = Hit.GetComponent())
+	{
+		if (C->ComponentHasTag(TEXT("NoClimb")))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool URatMovementComponent::TraceWall(const FVector& From, const FVector& Dir, float Dist, FHitResult& OutHit) const
+{
+	if (!CharacterOwner || !GetWorld())
+	{
+		return false;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RatClimb), false, CharacterOwner);
+	for (AActor* Child : CharacterOwner->Children)
+	{
+		Params.AddIgnoredActor(Child);
+	}
+	TArray<AActor*> Attached;
+	CharacterOwner->GetAttachedActors(Attached);
+	for (AActor* A : Attached)
+	{
+		Params.AddIgnoredActor(A);   // queijo carregado, etc.
+	}
+	const FCollisionShape Probe = FCollisionShape::MakeSphere(ClimbProbeRadius);
+	return GetWorld()->SweepSingleByChannel(OutHit, From, From + Dir * Dist, FQuat::Identity, ECC_Pawn, Probe, Params);
+}
+
+bool URatMovementComponent::FindClimbableWall(FHitResult& OutHit) const
+{
+	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	const float R = Capsule->GetScaledCapsuleRadius();
+	const float HH = Capsule->GetScaledCapsuleHalfHeight();
+	const FVector Loc = UpdatedComponent->GetComponentLocation();
+	FVector Dir = GetInputDirection2D();
+	if (Dir.SizeSquared() < 0.25f)
+	{
+		return false;
+	}
+	Dir = Dir.GetSafeNormal();
+	// Parede na altura do peito E acima (não é só um degrau/rodapé).
+	FHitResult Mid, High;
+	if (!TraceWall(Loc + FVector(0.f, 0.f, HH * 0.15f), Dir, R + ClimbReach, Mid) || !IsClimbableHit(Mid))
+	{
+		return false;
+	}
+	if (!TraceWall(Loc + FVector(0.f, 0.f, HH * 0.85f), Dir, R + ClimbReach + 10.f, High) || !IsClimbableHit(High))
+	{
+		return false;
+	}
+	FVector N = Mid.ImpactNormal; N.Z = 0.f;
+	if (!N.Normalize() || FVector::DotProduct(Dir, -N) < ClimbEnterInputDot)
+	{
+		return false;
+	}
+	OutHit = Mid;
+	OutHit.ImpactNormal = N;
+	return true;
 }
 
 AClimbVolume* URatMovementComponent::FindClimbVolume() const
@@ -225,13 +305,36 @@ void URatMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSecond
 
 	if (!IsClimbing() && CharacterOwner && CharacterOwner->GetLocalRole() > ROLE_SimulatedProxy)
 	{
-		if (AClimbVolume* Volume = FindClimbVolume())
+		ClimbCooldown = FMath::Max(0.f, ClimbCooldown - DeltaSeconds);
+		const bool bCanStart = (IsMovingOnGround() || (IsFalling() && Velocity.Z <= ClimbEnterMaxUpSpeed)) && ClimbCooldown <= 0.f;
+		if (bCanStart)
 		{
-			if (ShouldEnterClimb(Volume))
+			// Escalada livre: qualquer superfície vertical não lisa à frente (móveis, pernas, prateleiras, paredes).
+			FHitResult Wall;
+			if (FindClimbableWall(Wall))
 			{
-				LastClimbNormal = Volume->GetSurfaceNormal();
-				Velocity = FVector::ZeroVector;
-				SetMovementMode(MOVE_Custom, static_cast<uint8>(ERatCustomMovement::Climb));
+				// No chão, só agarra depois de empurrar a parede por um instante (não "gruda" ao esbarrar).
+				PushIntoWallTime = IsMovingOnGround() ? PushIntoWallTime + DeltaSeconds : ClimbGrabDelay;
+				if (PushIntoWallTime >= ClimbGrabDelay)
+				{
+					LastClimbNormal = Wall.ImpactNormal;
+					Velocity = FVector::ZeroVector;
+					PushIntoWallTime = 0.f;
+					SetMovementMode(MOVE_Custom, static_cast<uint8>(ERatCustomMovement::Climb));
+				}
+			}
+			else if (AClimbVolume* Volume = FindClimbVolume())
+			{
+				if (ShouldEnterClimb(Volume))
+				{
+					LastClimbNormal = Volume->GetSurfaceNormal();
+					Velocity = FVector::ZeroVector;
+					SetMovementMode(MOVE_Custom, static_cast<uint8>(ERatCustomMovement::Climb));
+				}
+			}
+			else
+			{
+				PushIntoWallTime = 0.f;
 			}
 		}
 	}
@@ -255,28 +358,48 @@ void URatMovementComponent::PhysClimb(float DeltaTime, int32 Iterations)
 	}
 
 	const FVector Dir = GetInputDirection2D();
-	AClimbVolume* Volume = FindClimbVolume();
+	const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+	const float R = Capsule->GetScaledCapsuleRadius();
+	const float HH = Capsule->GetScaledCapsuleHalfHeight();
+	const FVector Loc = UpdatedComponent->GetComponentLocation();
 
-	if (!Volume)
+	// Procura a parede à frente (peito) e logo acima da cabeça (para saber se chegou na borda).
+	FHitResult Chest, Head, Feet;
+	const bool bChest = TraceWall(Loc, -LastClimbNormal, R + ClimbReach + 20.f, Chest) && IsClimbableHit(Chest);
+	const bool bHead = TraceWall(Loc + FVector(0.f, 0.f, HH * 0.9f), -LastClimbNormal, R + ClimbReach + 20.f, Head) && IsClimbableHit(Head);
+	const float UpIn = FVector::DotProduct(Dir, -LastClimbNormal);
+
+	if (!bChest || !bHead)
 	{
-		// Saiu do volume: se estava subindo, "sobe a borda" para cima da plataforma.
-		const float UpInput = FVector::DotProduct(Dir, -LastClimbNormal);
-		if (UpInput > 0.1f)
+		// Topo: ainda há parede na altura dos pés -> passa por cima da borda (mantle).
+		const bool bFeet = TraceWall(Loc - FVector(0.f, 0.f, HH * 0.9f), -LastClimbNormal, R + ClimbReach + 30.f, Feet);
+		if (bFeet && UpIn > -0.2f)
 		{
 			Velocity = -LastClimbNormal * MantleForwardSpeed + FVector::UpVector * MantleUpSpeed;
+			ClimbCooldown = 0.35f;
+			SetMovementMode(MOVE_Falling);
+			StartNewPhysics(DeltaTime, Iterations);
+			return;
 		}
-		else
+		if (!bChest)
 		{
-			Velocity = LastClimbNormal * 100.f;
+			// Acabou a parede (lateral/quina): solta.
+			Velocity = LastClimbNormal * 120.f;
+			ClimbCooldown = 0.35f;
+			SetMovementMode(MOVE_Falling);
+			StartNewPhysics(DeltaTime, Iterations);
+			return;
 		}
-		SetMovementMode(MOVE_Falling);
-		StartNewPhysics(DeltaTime, Iterations);
-		return;
 	}
 
-	const FVector N = Volume->GetSurfaceNormal();
-	LastClimbNormal = N;
-	const FVector Facing = -N;
+	FVector N = Chest.ImpactNormal; N.Z = 0.f;
+	if (!N.Normalize())
+	{
+		N = LastClimbNormal;
+	}
+	// Normal suavizada: contorna quinas arredondadas sem tremer.
+	LastClimbNormal = FMath::VInterpNormalRotationTo(LastClimbNormal, N, DeltaTime, 360.f).GetSafeNormal2D();
+	const FVector Facing = -LastClimbNormal;
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Facing).GetSafeNormal();
 
 	const float UpInput = FVector::DotProduct(Dir, Facing);
@@ -295,11 +418,25 @@ void URatMovementComponent::PhysClimb(float DeltaTime, int32 Iterations)
 		}
 	}
 
-	const float Speed = ClimbSpeed * Volume->ClimbSpeedMultiplier;
+	const float Speed = ClimbSpeed;
 	Velocity = FVector::UpVector * (UpInput * Speed) + Right * (SideInput * Speed * ClimbLateralFactor);
 
-	// Pequena força contra a parede para não descolar.
-	const FVector Stick = Facing * 60.f * DeltaTime;
+	// Teto/beiral logo acima da cabeça (ex.: fundo do armário de parede): para de subir e fica pendurado.
+	if (Velocity.Z > 0.f)
+	{
+		FHitResult Ceil;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(RatClimbCeil), false, CharacterOwner);
+		if (GetWorld()->SweepSingleByChannel(Ceil, Loc, Loc + FVector(0.f, 0.f, HH + 14.f), FQuat::Identity, ECC_Pawn,
+			FCollisionShape::MakeSphere(R * 0.8f), Params))
+		{
+			Velocity.Z = 0.f;
+		}
+	}
+
+	// Mantém a distância certa da parede (encosta sem atravessar).
+	const float WallDist = (Chest.ImpactPoint - Loc).Dot(Facing);
+	const float Want = R + 2.f;
+	const FVector Stick = Facing * FMath::Clamp(WallDist - Want, -20.f, 20.f) * FMath::Min(1.f, DeltaTime * 12.f);
 	const FVector Delta = Velocity * DeltaTime + Stick;
 	const FQuat TargetRot = Facing.ToOrientationQuat();
 

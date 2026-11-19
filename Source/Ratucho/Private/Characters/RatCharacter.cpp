@@ -24,6 +24,7 @@
 #include "Player/RatPlayerState.h"
 #include "UI/RatSfx.h"
 #include "UObject/ConstructorHelpers.h"
+#include "World/RatTunnel.h"
 
 namespace RatDims
 {
@@ -308,10 +309,25 @@ void ARatCharacter::ServerInteract_Implementation()
 	{
 		return;
 	}
+	// Dentro de um buraco de rato: atravessa os móveis por dentro até o próximo buraco.
+	if (ARatTunnel* Tunnel = GetOverlappingTunnel())
+	{
+		if (Tunnel->TravelServer(this))
+		{
+			return;
+		}
+	}
 	if (ACheese* Cheese = FindCheese())
 	{
 		Cheese->TryPickup(this, true); // servidor valida alcance, posse única e fase
 	}
+}
+
+ARatTunnel* ARatCharacter::GetOverlappingTunnel() const
+{
+	TArray<AActor*> Found;
+	GetOverlappingActors(Found, ARatTunnel::StaticClass());
+	return Found.Num() > 0 ? Cast<ARatTunnel>(Found[0]) : nullptr;
 }
 
 void ARatCharacter::ServerThrowCheese_Implementation()
@@ -323,6 +339,30 @@ void ARatCharacter::ServerThrowCheese_Implementation()
 	if (ACheese* Cheese = FindCheese())
 	{
 		Cheese->Throw(this); // só funciona se este rato for o portador
+	}
+}
+
+void ARatCharacter::ServerSelectWeapon_Implementation(ERatWeaponType NewType)
+{
+	// Troca de arma (1/2/rodinha): validada no servidor; a escolha fica no PlayerState (sobrevive ao respawn).
+	if (bIsDead || !Weapon || Weapon->GetWeaponType() == NewType)
+	{
+		return;
+	}
+	Weapon->ServerSetWeapon(NewType);
+	if (ARatPlayerState* PS = GetPlayerState<ARatPlayerState>())
+	{
+		PS->Weapon = NewType;
+	}
+}
+
+void ARatCharacter::Input_Weapon1(const FInputActionValue&) { ServerSelectWeapon(ERatWeaponType::Slingshot); }
+void ARatCharacter::Input_Weapon2(const FInputActionValue&) { ServerSelectWeapon(ERatWeaponType::CapBlaster); }
+void ARatCharacter::Input_WeaponNext(const FInputActionValue&)
+{
+	if (Weapon)
+	{
+		ServerSelectWeapon(Weapon->GetWeaponType() == ERatWeaponType::Slingshot ? ERatWeaponType::CapBlaster : ERatWeaponType::Slingshot);
 	}
 }
 
@@ -436,6 +476,9 @@ void ARatCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 	EIC->BindAction(A.Interact, ETriggerEvent::Started, this, &ARatCharacter::Input_Interact);
 	EIC->BindAction(A.ThrowCheese, ETriggerEvent::Started, this, &ARatCharacter::Input_ThrowCheese);
 	EIC->BindAction(A.Reload, ETriggerEvent::Started, this, &ARatCharacter::Input_Reload);
+	EIC->BindAction(A.Weapon1, ETriggerEvent::Started, this, &ARatCharacter::Input_Weapon1);
+	EIC->BindAction(A.Weapon2, ETriggerEvent::Started, this, &ARatCharacter::Input_Weapon2);
+	EIC->BindAction(A.WeaponNext, ETriggerEvent::Started, this, &ARatCharacter::Input_WeaponNext);
 }
 
 void ARatCharacter::Input_Move(const FInputActionValue& Value)
@@ -588,6 +631,7 @@ void ARatCharacter::UpdateAnimation(float DeltaSeconds)
 	In.bDead = bIsDead;
 	In.RecoilAlpha = FMath::Clamp(1.f - static_cast<float>(GetWorld()->GetTimeSeconds() - LastFireVisualTime) / 0.18f, 0.f, 1.f);
 	In.AimPitch = FRotator::NormalizeAxis(GetBaseAimRotation().Pitch);
+	In.bCarryingCheese = bCarryingCheese;
 	Puppet->UpdatePuppet(In, DeltaSeconds);
 
 	if (WeaponMesh)
