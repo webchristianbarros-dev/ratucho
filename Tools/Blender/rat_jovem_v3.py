@@ -128,6 +128,8 @@ def build_head():
     E.append((tuple(c + Vector((0, -0.106, -0.031))), (0.017, 0.02, 0.016)))             # ponta
     for s in (1, -1):
         E.append((tuple(c + Vector((s * 0.012, -0.097, -0.037))), (0.012, 0.015, 0.011)))  # almofadas dos bigodes
+        E.append((tuple(c + Vector((s * 0.034, -0.068, -0.03))), (0.024, 0.026, 0.021)))   # bochechas fofas ao lado do focinho
+        E.append((tuple(c + Vector((s * 0.062, -0.03, -0.018))), (0.024, 0.026, 0.026), None, 1.6))   # maçã do rosto (topete lateral)
     E.append((tuple(c + Vector((0, -0.055, -0.046))), (0.022, 0.032, 0.016)))            # queixo/mandíbula
     E.append((tuple(Vector((0, -0.01, 0.545))), (0.042, 0.04, 0.034)))                  # pescoço
     # órbitas: leve depressão onde entram os olhos
@@ -248,12 +250,31 @@ def build_shirt():
     tg = torso.vertex_groups.new(name="_torso"); tg.add(list(range(len(torso.data.vertices))), 1.0, 'REPLACE')
     o = _join([torso, sleeves], "Shirt")
     # pregas de tecido nas mangas (ruído alongado ao longo do braço) e no tronco
+    tgi = o.vertex_groups["_torso"].index
     def folds(bm):
+        dl = bm.verts.layers.deform.active
         for v in bm.verts:
             p = v.co
-            k = 1.0 if abs(p.x) > 0.075 else 0.45
-            n = noise.noise(Vector((p.x * 60, p.y * 140, p.z * 140)))
-            v.co += v.normal * n * 0.0022 * k
+            is_torso = dl is not None and tgi in v[dl]
+            n = noise.noise(Vector((p.x * 45, p.y * 90, p.z * 90)))
+            off = n * 0.0018 * (0.35 if is_torso else 0.8)
+            if is_torso:
+                # carcela (tira dos botões) levantada + costura dos lados dela
+                if p.y < -0.02 and 0.37 < p.z < 0.53:
+                    off += 0.0013 * (1 - sm(abs(p.x), 0.0065, 0.0085)) - 0.0007 * (1 - sm(abs(abs(p.x) - 0.0092), 0.0, 0.0012))
+                # costura do ombro (anel em volta da cava)
+                sh = Vector((math.copysign(0.08, p.x), 0.002, 0.5))
+                off -= 0.0007 * (1 - sm(abs((p - sh).length - 0.036), 0.0, 0.0015))
+                # pano repuxado na cintura (vincos horizontais para dentro do calção)
+                off += math.sin(p.z * 300 + p.x * 40) * 0.0007 * (1 - sm(p.z, 0.37, 0.4))
+            else:
+                # mangas: dobras de compressão perto do cotovelo (anéis irregulares) + vincos diagonais
+                el = Vector(mir(ELBOW, 1 if p.x > 0 else -1)); sh = Vector(mir(SHOULDER, 1 if p.x > 0 else -1))
+                ax = (el - sh).normalized(); tpos = (p - sh).dot(ax) / (el - sh).length
+                ring = math.sin(tpos * 34 + noise.noise(p * 90) * 2.5) * 0.0018 * sm(tpos, 0.45, 0.85)
+                diag = math.sin((tpos * 18) + math.atan2(p.y, abs(p.x) - 0.1) * 2) * 0.0009
+                off += ring + diag
+            v.co += v.normal * off
     bm_edit(o, folds); bpy.ops.object.shade_smooth()
     return o
 
@@ -363,7 +384,26 @@ def build_pants():
             knee = (1 - sm(abs(p.z - 0.2), 0.0, 0.035)) * sm(p.y, 0.0, 0.04)
             groin = (1 - sm(abs(p.z - 0.27), 0.0, 0.03)) * (1 - sm(abs(abs(p.x) - 0.03), 0.0, 0.03)) * sm(-p.y, 0.0, 0.04)
             crease = math.sin(p.z * 260 + noise.noise(p * 40) * 3) * 0.0016 * max(knee, groin)
-            v.co += v.normal * (pleat + n + crease)
+            seam = 0.0
+            ax_ = abs(p.x)
+            # costura lateral (lado de fora de cada perna)
+            phi = math.atan2(p.y - 0.012, ax_ - 0.058)
+            if 0.15 < p.z < 0.34 and ax_ > 0.07:
+                seam -= 0.0009 * (1 - sm(abs(phi), 0.0, 0.07))
+            # abertura dos bolsos da frente: curva da cintura (x≈0,045) até a lateral (x≈0,09, z≈0,29)
+            if p.y < -0.015 and 0.285 < p.z < 0.35:
+                xc = 0.045 + (0.35 - p.z) / 0.065 * 0.045
+                seam -= 0.0013 * (1 - sm(abs(ax_ - xc), 0.0, 0.0016))
+                seam += 0.0006 * sm(ax_ - xc, 0.0, 0.004) * (1 - sm(ax_ - xc, 0.004, 0.012))   # borda do bolso estufada
+            # braguilha: pesponto curvo do lado esquerdo + costura central
+            if p.y < -0.02 and 0.27 < p.z < 0.35:
+                xc = 0.013 * sm(p.z, 0.27, 0.295)
+                if p.x > 0:
+                    seam -= 0.0008 * (1 - sm(abs(p.x - xc), 0.0, 0.0012))
+                seam -= 0.0007 * (1 - sm(ax_, 0.0, 0.0012))
+            # cós: linha de costura logo abaixo do cinto
+            seam -= 0.0007 * (1 - sm(abs(p.z - 0.348), 0.0, 0.0015))
+            v.co += v.normal * (pleat + n + crease + seam)
     bm_edit(o, shape); bpy.ops.object.shade_smooth()
     for s, side in ((1, "l"), (-1, "r")):          # barra (punho do calção)
         bpy.ops.mesh.primitive_torus_add(major_radius=0.034, minor_radius=0.008, major_segments=40, minor_segments=10,
@@ -470,6 +510,12 @@ def build_jovem():
                 if rel.z > 0:
                     v.co += rel.normalized() * er * 0.0 * (rel.z / er) ** 1.5
         bm_edit(rim, thick); rim.data.materials.append(M["eye"]); rigid.append((rim, "head"))
+        # prega da pálpebra superior: arco de pele/pelo logo acima do olho
+        bpy.ops.mesh.primitive_torus_add(major_radius=er * 1.02, minor_radius=er * 0.14, major_segments=48, minor_segments=10, location=tuple(c + d * er * 0.3))
+        lid = bpy.context.view_layer.objects.active; _orient(lid, d)
+        lc = c + d * er * 0.3
+        bm_edit(lid, lambda bm, lc=lc: bmesh.ops.delete(bm, geom=[v for v in bm.verts if (v.co - lc).z < er * 0.35], context='VERTS'))
+        bpy.ops.object.shade_smooth(); _set_col(lid, 0.6); lid.data.materials.append(M["fur"]); rigid.append((lid, "head"))
     # ---- nariz, boca, bigodes ---------------------------------------------
     tip, tn = _front(fur_body, 0.0, HC.z - 0.027)
     nose = _sphere(tuple(tip + Vector((0, 0.005, 0.002))), (0.0128, 0.0098, 0.0092), 32)
@@ -487,6 +533,19 @@ def build_jovem():
     for s in (1, -1):   # boca: dois arquinhos (sorriso de roedor) saindo do filtro
         pts = [ml + Vector((0, 0.0008, 0.006)), ml + Vector((s * 0.004, 0.0012, 0.0)), ml + Vector((s * 0.009, 0.003, 0.0015)), ml + Vector((s * 0.012, 0.005, 0.004))]
         mo = curve_strand("Mouth", [tuple(p) for p in pts], 0.0009, 0.0006); mo.data.materials.append(M["eye"]); rigid.append((mo, "head"))
+    # filtro: risquinho do nariz até a boca
+    nb = Vector(nose.location) + Vector((0, 0.001, -0.0085))
+    ph = [nb + (ml + Vector((0, 0.0008, 0.006)) - nb) * t for t in (0, 0.35, 0.7, 1.0)]
+    ph = [_front(fur_body, p.x, p.z)[0] + Vector((0, -0.0004, 0)) for p in ph]
+    pho = curve_strand("Philtrum", [tuple(p) for p in ph], 0.0006, 0.0006); pho.data.materials.append(M["eye"]); rigid.append((pho, "head"))
+    # pontinhos dos folículos dos bigodes nas almofadas
+    rr = random.Random(3)
+    for s in (1, -1):
+        for row in range(3):
+            for col_ in range(4):
+                x = s * (0.012 + col_ * 0.0045 + rr.uniform(-0.0008, 0.0008)); z = HC.z - 0.03 - row * 0.0045 + col_ * 0.0006
+                pt, pn = _front(fur_body, x, z)
+                dot = _sphere(tuple(pt - pn * 0.0002), (0.0007, 0.0007, 0.0007), 8); dot.data.materials.append(M["whisker"]); rigid.append((dot, "head"))
     for s in (1, -1):
         base, _ = _front(fur_body, s * 0.017, HC.z - 0.035)
         for k, (yaw, pit, L) in enumerate(((-4, 14, 0.1), (5, 6, 0.115), (14, -2, 0.12), (23, -10, 0.11), (32, -18, 0.095))):
@@ -513,7 +572,11 @@ def build_jovem():
         ica = inner.data.color_attributes.new("Col", 'BYTE_COLOR', 'POINT')
         for v in inner.data.vertices:          # rosado mais escuro no centro-baixo (cartilagem)
             r = math.sqrt((v.co.x / (R * 0.84)) ** 2 + ((v.co.z + H * 0.25) / (H * 0.86)) ** 2)
-            w = (1 - sm(r, 0.0, 0.8)) * 0.8; ica.data[v.index].color = (w, w, w, 1)
+            w = (1 - sm(r, 0.0, 0.8)) * 0.8
+            # veias finas ramificadas (ruído "ridged"): linhas um pouco mais escuras
+            nv = abs(noise.noise(Vector((v.co.x * 140, v.co.z * 70, 1.7))))
+            vein = (1 - sm(nv, 0.0, 0.07)) * (1 - sm(r, 0.55, 0.95)) * 0.45
+            w = min(1.0, w + vein); ica.data[v.index].color = (w, w, w, 1)
         eul = (-10, s * 40, s * -12)
         rm = Euler(tuple(math.radians(a) for a in eul), 'XYZ').to_matrix()
         basept = Vector((s * 0.058, HC.y + 0.018, HC.z + 0.04))
@@ -579,6 +642,17 @@ def build_jovem():
                        ("BuckleL", (0.0135, 0, 0), (0.003, 0.004, 0.022)), ("BuckleR", (-0.0135, 0, 0), (0.003, 0.004, 0.022)),
                        ("Prong", (0.0, -0.001, 0), (0.0016, 0.0024, 0.018))):
         bk = box(nm, tuple(loc + Vector((0, -0.003, 0)) + Vector(c_)), s_, 0.0008); bk.data.materials.append(M["metal"]); rigid.append((bk, "pelvis"))
+    # ponta do cinto saindo da fivela (passa por cima, para o lado) + furos
+    for i in range(6):
+        x = 0.018 + i * 0.0045
+        lp_, ln_ = _front(belt, x, 0.362)
+        tg_ = box("BeltTip", tuple(lp_ + ln_ * 0.0028), (0.0055, 0.0022, 0.0175), 0.0006); _orient(tg_, ln_)
+        tg_.data.materials.append(M["belt"]); rigid.append((tg_, "pelvis"))
+    for i in range(4):
+        x = -0.022 - i * 0.008
+        hp_, hn_ = _front(belt, x, 0.362)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.0011, depth=0.002, location=tuple(hp_ + hn_ * 0.0004))
+        ho = bpy.context.view_layer.objects.active; _orient(ho, hn_); ho.data.materials.append(M["eye"]); rigid.append((ho, "pelvis"))
     for x in (0.06, -0.06, 0.0):     # passadores do cinto
         l2, n2 = _front(belt, x, 0.362) if x else (Vector((0, 0.095, 0.362)), Vector((0, 1, 0)))
         lp = box("Loop", tuple(l2 + n2 * 0.0018), (0.007, 0.003, 0.028), 0.001); _orient(lp, n2); lp.data.materials.append(M["belt"]); rigid.append((lp, "pelvis"))
@@ -588,16 +662,17 @@ def build_jovem():
     ok_, hit, hn, _ = pants.evaluated_get(dg).ray_cast(Vector((0.3, -0.018, 0.322)), Vector((-1, 0, 0)))
     if not ok_:
         hit, hn = Vector((0.1, -0.018, 0.322)), Vector((1, 0, 0))
-    pl = hit + hn * 0.0125
-    po = smooth_mesh(meta("Pouch", [(tuple(pl), (0.0125, 0.021, 0.027)), (tuple(pl + Vector((0, 0, -0.012))), (0.012, 0.02, 0.016))], 0.0015), None, 4)
+    pl = hit + hn * 0.0145
+    po = smooth_mesh(meta("Pouch", [(tuple(pl), (0.0145, 0.026, 0.032)), (tuple(pl + Vector((0, 0, -0.014))), (0.014, 0.025, 0.02)),
+                                    (tuple(pl + Vector((0, 0, 0.01))), (0.014, 0.026, 0.02))], 0.0015), None, 4)
     po.data.materials.append(M["pouch"]); rigid.append((po, "pelvis"))
-    fl = smooth_mesh(meta("PouchFlap", [(tuple(pl + hn * 0.0035 + Vector((0, 0, 0.012))), (0.011, 0.0225, 0.015))], 0.0012), None, 4)
+    fl = smooth_mesh(meta("PouchFlap", [(tuple(pl + hn * 0.004 + Vector((0, 0, 0.016))), (0.013, 0.0275, 0.017))], 0.0012), None, 4)
     fl.data.materials.append(M["pouch"]); rigid.append((fl, "pelvis"))
-    bt = _sphere(tuple(pl + hn * 0.0155 + Vector((0, 0, 0.0))), (0.0022, 0.0035, 0.0035), 12); bt.data.materials.append(M["button"]); rigid.append((bt, "pelvis"))
-    st = box("PouchStrap", tuple(pl + hn * 0.002 + Vector((0, 0, 0.032))), (0.004, 0.011, 0.022), 0.0012); st.data.materials.append(M["belt"]); rigid.append((st, "pelvis"))
-    bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.0032, depth=0.048, location=tuple(pl + Vector((0, 0.013, 0.03))))
+    bt = _sphere(tuple(pl + hn * 0.0175 + Vector((0, 0, 0.002))), (0.0024, 0.004, 0.004), 12); bt.data.materials.append(M["button"]); rigid.append((bt, "pelvis"))
+    st = box("PouchStrap", tuple(pl + hn * 0.002 + Vector((0, 0, 0.04))), (0.004, 0.012, 0.022), 0.0012); st.data.materials.append(M["belt"]); rigid.append((st, "pelvis"))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.0032, depth=0.05, location=tuple(pl + Vector((0, 0.016, 0.036))))
     pc = bpy.context.view_layer.objects.active; _rot(pc, (10, -8, 0)); pc.data.materials.append(M["pencil"]); rigid.append((pc, "pelvis"))
-    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.0032, radius2=0.0006, depth=0.007, location=tuple(pl + Vector((0.0005, 0.0165, 0.0565))))
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.0032, radius2=0.0006, depth=0.007, location=tuple(pl + Vector((0.0005, 0.0195, 0.0635))))
     tipc = bpy.context.view_layer.objects.active; _rot(tipc, (10, -8, 0)); tipc.data.materials.append(M["pouch"]); rigid.append((tipc, "pelvis"))
 
     # ---- cor de vértice do pelo: halo dos olhos, focinho, queixo --------------
@@ -610,6 +685,10 @@ def build_jovem():
                 dz = p.z - ec.z
                 dd = math.sqrt((p.x - ec.x) ** 2 + (p.y - ec.y) ** 2 + (dz * (0.78 if dz > 0 else 1.25)) ** 2)
                 w = max(w, 0.95 * (1 - sm(dd, er * 1.12, er * 1.5)))
+                # "sobrancelha" clara: faixa acima do olho que sobe um pouco para fora
+                bz = ec.z + er * 1.25 + (abs(p.x) - abs(ec.x)) * 0.25
+                brow = (1 - sm(abs(p.z - bz), er * 0.15, er * 0.55)) * (1 - sm(abs(abs(p.x) - abs(ec.x) - er * 0.1), er * 0.6, er * 1.2)) * sm(-(p.y - ec.y), -er * 0.6, 0.0)
+                w = max(w, 0.85 * brow)
             rel = p - HC
             muzzle = sm(-rel.y, 0.088, 0.104) * (1 - sm(rel.z, -0.024, -0.01))
             pad = max(1 - sm((p - Vector((s * 0.016, HC.y - 0.1, HC.z - 0.04))).length, 0.008, 0.017) for s in (1, -1))
@@ -668,7 +747,7 @@ def build_jovem():
 
     # ---- pelo curto (cartões) ---------------------------------------------------
     excl = [(tuple(ec), er * 1.3) for ec in eye_c] + [(tuple(tip), 0.012)]
-    fur = add_fur_cards_v3(fur_body, eye_c, count=10000, exclude=excl)
+    fur = add_fur_cards_v3(fur_body, eye_c, count=15000, exclude=excl)
     fur.data.materials.append(_mat("M_RatFurCard", J["fur"], 0.9))
     transfer_weights(fur_body, fur)
 
@@ -741,6 +820,34 @@ def geo_weights(obj, arm, bones, power=7.0, keep=3):
             groups[n].add(idx, w, 'REPLACE')
 
 
+FUR_TEX = os.path.join(ROOT, "Textures", "T_FurStrands.png")
+
+
+def make_fur_strands_tex(path=FUR_TEX, W=256, H=512, n=46, seed=5):
+    """Textura RGBA de mecha: muitos fios finos afinando da raiz (v=0) à ponta, raiz mais escura.
+    Usada pelos cartões de pelo (alpha recortado + leve variação de brilho por fio)."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    a = np.zeros((H, W), np.float32); lum = np.zeros((H, W), np.float32)
+    ys = np.arange(H, dtype=np.float32)[:, None] / (H - 1); xs = np.arange(W, dtype=np.float32)[None, :]
+    for _ in range(n):
+        x0 = rng.uniform(0.08, 0.92) * W; L = rng.uniform(0.55, 1.0); wpx = rng.uniform(2.2, 4.2)
+        bend = rng.uniform(-0.12, 0.12) * W; br = rng.uniform(0.8, 1.0)
+        t = np.clip(ys / L, 0, 1)
+        xc = x0 + bend * t ** 2 + (W * 0.5 - x0) * 0.25 * t        # fios convergem levemente para a ponta
+        wid = wpx * (1 - 0.75 * t)
+        g = np.exp(-((xs - xc) ** 2) / (2 * np.maximum(wid, 0.4) ** 2))
+        g *= (ys <= L) * (1 - t ** 3)
+        upd = g > a
+        lum = np.where(upd, br * (0.72 + 0.28 * t), lum)
+        a = np.maximum(a, g)
+    a = np.clip(a * 1.25, 0, 1)
+    img = bpy.data.images.new("T_FurStrands", W, H, alpha=True)
+    px = np.stack([lum, lum, lum, a], -1)                       # linha 0 = base (v=0), como no UV dos cartões
+    img.pixels = px.ravel(); img.filepath_raw = path; img.file_format = 'PNG'; img.save()
+    return img
+
+
 def add_fur_cards_v3(body, eye_c, count=4200, seed=21, exclude=()):
     """Pelúcia curta penteada para trás/baixo; tufos nas bochechas (para fora) e topete no alto."""
     rnd = random.Random(seed)
@@ -750,7 +857,7 @@ def add_fur_cards_v3(body, eye_c, count=4200, seed=21, exclude=()):
     for t in tris:
         acc += t.area; cum.append(acc)
     col = me.color_attributes.get("Col")
-    vs, fs, uvs, cols = [], [], [], []
+    vs, fs, uvs, cols, nrm = [], [], [], [], []
     up = Vector((0, 0, 1)); back = Vector((0, 1, 0))
     made = guard = 0
     while made < count and guard < count * 25:
@@ -768,9 +875,9 @@ def add_fur_cards_v3(body, eye_c, count=4200, seed=21, exclude=()):
         rel = p - HC
         # pesos CONTÍNUOS por região (sem bordas visíveis entre "manchas" de pelo)
         k_top = sm(rel.z, 0.035, 0.065) * (1 - sm(abs(rel.x), 0.025, 0.05)) if head else 0.0
-        k_cheek = sm(abs(rel.x), 0.05, 0.07) * (1 - sm(abs(rel.z + 0.01), 0.015, 0.035)) if head else 0.0
+        k_cheek = sm(abs(rel.x), 0.045, 0.068) * (1 - sm(abs(rel.z + 0.014), 0.012, 0.032)) * (1 - sm(rel.y, 0.0, 0.03)) if head else 0.0
         k_snout = sm(-rel.y, 0.06, 0.085) if head else 0.0
-        L = (0.007 if head else 0.006) * (1 - 0.6 * k_snout) + 0.006 * k_top + 0.003 * k_cheek
+        L = (0.0065 if head else 0.0055) * (1 - 0.6 * k_snout) + 0.006 * k_top + 0.009 * k_cheek
         L *= rnd.uniform(0.75, 1.2)
         side_out = Vector((math.copysign(1, p.x), 0, 0))
         if head:
@@ -781,18 +888,25 @@ def add_fur_cards_v3(body, eye_c, count=4200, seed=21, exclude=()):
         f = comb - n * comb.dot(n)
         if f.length < 1e-4: f = back - n * back.dot(n)
         f.normalize()
-        lift = 0.1 + 0.16 * max(k_top, k_cheek)
+        lift = 0.1 + 0.2 * max(k_top, k_cheek)
         d = (f * (1 - lift) + n * lift).normalized(); side = n.cross(d).normalized()
-        w = L * rnd.uniform(0.45, 0.62); base = p - n * 0.0007
+        w = L * rnd.uniform(0.75, 1.0); base = p - n * 0.0007      # cartão largo: a textura já tem muitos fios
         tip = base + d * L + f * rnd.uniform(-0.15, 0.15) * L
-        k = len(vs); vs += [base - side * w * 0.5, base + side * w * 0.5, tip + side * w * 0.08, tip - side * w * 0.08]
-        fs.append((k, k + 1, k + 2, k + 3)); uvs.append(((0, 0), (1, 0), (0.6, 1), (0.4, 1)))
+        q = [base - side * w * 0.5, base + side * w * 0.5, tip + side * w * 0.08, tip - side * w * 0.08]
+        k = len(vs); vs += q
+        nrm += [tuple(n)] * 4                       # normal da pele: a mecha é iluminada como a superfície
+        # face da mecha voltada para FORA da pele (senão o render vê o verso e inverte a luz -> manchas escuras)
+        fnorm = (q[1] - q[0]).cross(q[2] - q[1])
+        if fnorm.dot(n) >= 0:
+            fs.append((k, k + 1, k + 2, k + 3)); uvs.append(((0, 0), (1, 0), (0.6, 1), (0.4, 1)))
+        else:
+            fs.append((k, k + 3, k + 2, k + 1)); uvs.append(((0, 0), (0.4, 1), (0.6, 1), (1, 0)))
         if col:
             ca_, cb_, cc_ = (Vector(col.data[i].color[:3]) for i in t.vertices)
-            m_ = ca_ + (cb_ - ca_) * u + (cc_ - ca_) * v; cc = (m_.x, m_.y, m_.z, 1.0)
+            m_ = ca_ + (cb_ - ca_) * u + (cc_ - ca_) * v; cc = (m_.x, m_.y, m_.z, rnd.uniform(0.25, 1.0))
         else:
-            cc = (0, 0, 0, 1)
-        cols.append(cc); made += 1
+            cc = (0, 0, 0, rnd.uniform(0.25, 1.0))
+        cols.append(cc); made += 1                 # alpha da cor = brilho próprio da mecha (variação fio a fio)
     fm = bpy.data.meshes.new("FurCards"); fm.from_pydata([tuple(x) for x in vs], [], fs)
     uvl = fm.uv_layers.new(name="UVMap"); ca = fm.color_attributes.new("Col", 'BYTE_COLOR', 'POINT')
     for fi, poly in enumerate(fm.polygons):
@@ -800,13 +914,19 @@ def add_fur_cards_v3(body, eye_c, count=4200, seed=21, exclude=()):
             uvl.data[li].uv = uvs[fi][j]
         for vi in poly.vertices:
             ca.data[vi].color = cols[fi]
+    try:
+        fm.normals_split_custom_set_from_vertices(nrm)
+    except Exception as e:
+        print("custom normals:", e)
     fo = bpy.data.objects.new("FurCards", fm); bpy.context.scene.collection.objects.link(fo)
     return fo
 
 
 def preview_jovem():
     """Materiais de avaliação no Blender (pelo com fios, orelha em degradê, colete acolchoado)."""
-    card_img = os.path.join(ROOT, "Textures", "T_FurCard.png")
+    if not os.path.exists(FUR_TEX):
+        make_fur_strands_tex()
+    card_img = FUR_TEX
     def furmat(name, alpha=False):
         m = bpy.data.materials.get(name)
         if not m: return
@@ -824,14 +944,34 @@ def preview_jovem():
         nt.links.new(tc.outputs["Object"], mp.inputs["Vector"]); nt.links.new(mp.outputs["Vector"], nz.inputs["Vector"])
         mul = nt.nodes.new("ShaderNodeMix"); mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs[0].default_value = 0.35
         nt.links.new(mix.outputs[2], mul.inputs[6]); nt.links.new(nz.outputs["Color"], mul.inputs[7])
-        nt.links.new(mul.outputs[2], bsdf.inputs["Base Color"])
-        bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.25; bump.inputs["Distance"].default_value = 0.0006
-        nt.links.new(nz.outputs["Fac"], bump.inputs["Height"]); nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+        # estrias de pelo (ondas distorcidas) + oclusão nas dobras: dá textura de pelúcia ao rosto e corpo
+        wv = nt.nodes.new("ShaderNodeTexWave"); wv.wave_type = 'BANDS'; wv.bands_direction = 'Z'
+        wv.inputs["Scale"].default_value = 260.0; wv.inputs["Distortion"].default_value = 9.0; wv.inputs["Detail"].default_value = 3
+        nt.links.new(tc.outputs["Object"], wv.inputs["Vector"])
+        st = nt.nodes.new("ShaderNodeMix"); st.data_type = 'RGBA'; st.blend_type = 'MULTIPLY'; st.inputs[0].default_value = 0.22
+        nt.links.new(mul.outputs[2], st.inputs[6]); nt.links.new(wv.outputs["Color"], st.inputs[7])
+        ao = nt.nodes.new("ShaderNodeAmbientOcclusion"); ao.inputs["Distance"].default_value = 0.012
+        aom = nt.nodes.new("ShaderNodeMix"); aom.data_type = 'RGBA'; aom.blend_type = 'MULTIPLY'; aom.inputs[0].default_value = 0.3
+        nt.links.new(st.outputs[2], aom.inputs[6]); nt.links.new(ao.outputs["AO"], aom.inputs[7])
+        last = aom
+        bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.3; bump.inputs["Distance"].default_value = 0.0006
+        hmix = nt.nodes.new("ShaderNodeMath"); hmix.operation = 'MULTIPLY'
+        nt.links.new(nz.outputs["Fac"], hmix.inputs[0]); nt.links.new(wv.outputs["Fac"], hmix.inputs[1])
+        nt.links.new(hmix.outputs[0], bump.inputs["Height"]); nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
         if alpha:
             tx = nt.nodes.new("ShaderNodeTexImage"); tx.image = bpy.data.images.load(card_img, check_existing=True)
             nt.links.new(tx.outputs["Alpha"], bsdf.inputs["Alpha"])
+            # brilho por mecha (alpha da cor de vértice) x brilho por fio (textura)
+            jit = nt.nodes.new("ShaderNodeMapRange"); jit.inputs["To Min"].default_value = 1.08; jit.inputs["To Max"].default_value = 1.4
+            nt.links.new(vc.outputs["Alpha"], jit.inputs["Value"])
+            j1 = nt.nodes.new("ShaderNodeMix"); j1.data_type = 'RGBA'; j1.blend_type = 'MULTIPLY'; j1.inputs[0].default_value = 1.0
+            nt.links.new(st.outputs[2], j1.inputs[6]); nt.links.new(tx.outputs["Color"], j1.inputs[7])     # mecha sem AO (senão escurece em grupo)
+            j2 = nt.nodes.new("ShaderNodeVectorMath"); j2.operation = 'SCALE'
+            nt.links.new(j1.outputs[2], j2.inputs[0]); nt.links.new(jit.outputs["Result"], j2.inputs["Scale"])
+            last = j2
             try: m.surface_render_method = 'DITHERED'
             except Exception: pass
+        nt.links.new(last.outputs[0] if last is not aom else aom.outputs[2], bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.8
         if "Sheen Weight" in bsdf.inputs: bsdf.inputs["Sheen Weight"].default_value = 0.08
         m.use_backface_culling = False
@@ -861,6 +1001,12 @@ def preview_jovem():
         for w_ in (wv, wv2): nt.links.new(tc.outputs["Object"], w_.inputs["Vector"])
         nt.links.new(wv.outputs["Fac"], mx.inputs[0]); nt.links.new(wv2.outputs["Fac"], mx.inputs[1])
         nt.links.new(mx.outputs[0], bump.inputs["Height"]); nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+        # sombra de oclusão nas dobras/costuras (dá leitura aos vincos)
+        base_rgb = tuple(bsdf.inputs["Base Color"].default_value)
+        ao = nt.nodes.new("ShaderNodeAmbientOcclusion"); ao.inputs["Distance"].default_value = 0.008
+        aom = nt.nodes.new("ShaderNodeMix"); aom.data_type = 'RGBA'; aom.blend_type = 'MULTIPLY'; aom.inputs[0].default_value = 0.45
+        aom.inputs[6].default_value = base_rgb; nt.links.new(ao.outputs["AO"], aom.inputs[7])
+        nt.links.new(aom.outputs[2], bsdf.inputs["Base Color"])
     studio(0.4)
     sc = bpy.context.scene; sc.view_settings.exposure = -1.0
     try: sc.view_settings.look = "AgX - Punchy"
