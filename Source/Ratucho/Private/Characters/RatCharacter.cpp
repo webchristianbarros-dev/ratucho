@@ -573,6 +573,27 @@ void ARatCharacter::ApplyAccessories()
 		return;
 	}
 	const FString Rat = RatuchoDefaults::CharacterAssetName(PS->Character);
+	// Roupas de corpo: camadas pintadas na textura do rato (M_RatSkin: BottomTex por baixo, TopTex por cima)
+	{
+		static const TCHAR* Params[2] = { TEXT("TopTex"), TEXT("BottomTex") };
+		const int32 Cloth[2] = { PS->AccTop, PS->AccBottom };
+		UTexture* None = LoadObject<UTexture>(nullptr, TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_None.T_Cloth_None"));
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(3 + k);
+			UTexture* T = None;
+			if (Cat.IsValidIndex(Cloth[k]))
+			{
+				const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_%s_%s.T_Cloth_%s_%s"), Cat[Cloth[k]].Id, *Rat, Cat[Cloth[k]].Id, *Rat);
+				if (UTexture* Found = LoadObject<UTexture>(nullptr, *Path)) { T = Found; }
+			}
+			for (UMaterialInstanceDynamic* MID : FurMIDs)
+			{
+				if (MID && T) { MID->SetTextureParameterValue(Params[k], T); }
+			}
+			UE_LOG(LogRatucho, Verbose, TEXT("[Cloth] %s %s=%d -> %s (%d MIDs)"), *GetDisplayName(), Params[k], Cloth[k], *GetNameSafe(T), FurMIDs.Num());
+		}
+	}
 	const int32 Choice[3] = { PS->AccHead, PS->AccEyes, PS->AccNeck };
 	static const FName Bones[3] = { TEXT("head"), TEXT("head"), TEXT("chest") };
 	const FReferenceSkeleton& Ref = SK->GetRefSkeleton();

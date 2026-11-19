@@ -33,6 +33,8 @@ public:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho") int32 AccHead = -1;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho") int32 AccEyes = -1;
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho") int32 AccNeck = -1;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho") int32 AccTop = -1;
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho") int32 AccBottom = -1;
 
 	/** Traço de personalidade (bots) — só informativo. */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")

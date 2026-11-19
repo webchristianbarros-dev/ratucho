@@ -85,10 +85,17 @@ TArrayView<const FRatAccessory> RatuchoDefaults::Accessories(int32 Slot)
 		{TEXT("Beanie"), TEXT("Gorro azul")}, {TEXT("HardHat"), TEXT("Capacete")}, {TEXT("GreenCap"), TEXT("Boné verde")} };
 	static const FRatAccessory Eyes[] = { {TEXT("Goggles"), TEXT("Óculos de aviador")}, {TEXT("Sunglasses"), TEXT("Óculos escuros")}, {TEXT("GogglesRound"), TEXT("Óculos redondos")} };
 	static const FRatAccessory Neck[] = { {TEXT("RedScarf"), TEXT("Cachecol vermelho")}, {TEXT("BlueScarf"), TEXT("Cachecol azul")}, {TEXT("Chain"), TEXT("Corrente")} };
+	// roupas de corpo: pintadas na textura do rato (T_Cloth_<Id>_<Rato>), camadas TopTex/BottomTex do M_RatSkin
+	static const FRatAccessory Top[] = { {TEXT("HoodieBlack"), TEXT("Moletom preto")}, {TEXT("HoodiePink"), TEXT("Moletom rosa")}, {TEXT("DenimVest"), TEXT("Colete jeans")},
+		{TEXT("PlaidShirt"), TEXT("Camisa xadrez")}, {TEXT("LabCoat"), TEXT("Jaleco")}, {TEXT("SafetyVest"), TEXT("Colete refletivo")}, {TEXT("SkullTee"), TEXT("Camiseta caveira")} };
+	static const FRatAccessory Bottom[] = { {TEXT("JeanShorts"), TEXT("Bermuda jeans")}, {TEXT("CamoShorts"), TEXT("Bermuda camuflada")}, {TEXT("CargoPants"), TEXT("Calça cargo")},
+		{TEXT("PlaidSkirt"), TEXT("Saia xadrez")}, {TEXT("SportShorts"), TEXT("Short esportivo")}, {TEXT("StripedPants"), TEXT("Calça listrada")}, {TEXT("Sweatpants"), TEXT("Calça de moletom")}, {TEXT("Jeans"), TEXT("Calça jeans")} };
 	switch (Slot)
 	{
 	case 0: return TArrayView<const FRatAccessory>(Head, UE_ARRAY_COUNT(Head));
 	case 1: return TArrayView<const FRatAccessory>(Eyes, UE_ARRAY_COUNT(Eyes));
+	case 3: return TArrayView<const FRatAccessory>(Top, UE_ARRAY_COUNT(Top));
+	case 4: return TArrayView<const FRatAccessory>(Bottom, UE_ARRAY_COUNT(Bottom));
 	default: return TArrayView<const FRatAccessory>(Neck, UE_ARRAY_COUNT(Neck));
 	}
 }

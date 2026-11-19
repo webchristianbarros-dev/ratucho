@@ -136,6 +136,8 @@ namespace RatuchoDefaults
 {
 	RATUCHO_API const FRatWeaponArt& WeaponArt(ERatWeaponType Type);
 	/** Slot 0 = cabeça, 1 = olhos, 2 = pescoço. */
+	/** Itens por espaço: 0 cabeça, 1 olhos, 2 pescoço, 3 roupa de cima, 4 roupa de baixo. */
+	inline constexpr int32 NumAccessorySlots = 5;
 	RATUCHO_API TArrayView<const FRatAccessory> Accessories(int32 Slot);
 	RATUCHO_API FString CharacterAssetName(ERatCharacterType Type);
 	inline constexpr int32 NumWeapons = static_cast<int32>(ERatWeaponType::Count);

@@ -5,6 +5,7 @@
 #include "Player/RatPlayerController.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/Texture2D.h"
+#include "Misc/CommandLine.h"
 #include "Styling/CoreStyle.h"
 #include "UI/RatSfx.h"
 #include "Widgets/Images/SImage.h"
@@ -256,6 +257,9 @@ void SRatMainMenu::Construct(const FArguments& InArgs)
 	{
 		Acc[S] = FMath::Clamp(InArgs._StartAcc[S], -1, RatuchoDefaults::Accessories(S).Num() - 1);
 	}
+	int32 StartCloth = -1;   // testes: -RatMenuTop=N -RatMenuBottom=N
+	if (FParse::Value(FCommandLine::Get(), TEXT("RatMenuTop="), StartCloth)) { Acc[3] = FMath::Clamp(StartCloth, -1, RatuchoDefaults::Accessories(3).Num() - 1); }
+	if (FParse::Value(FCommandLine::Get(), TEXT("RatMenuBottom="), StartCloth)) { Acc[4] = FMath::Clamp(StartCloth, -1, RatuchoDefaults::Accessories(4).Num() - 1); }
 	TipIndex = FMath::RandRange(0, RatMenu::Tips().Num() - 1);
 	NoBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
 	TileBrush = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.1f, 0.05f, 0.02f, 0.72f), 16.f, FLinearColor(0.42f, 0.24f, 0.1f, 1.f), 3.f);
@@ -266,7 +270,7 @@ void SRatMainMenu::Construct(const FArguments& InArgs)
 	{
 		const FString Rat = RatuchoDefaults::CharacterAssetName(static_cast<ERatCharacterType>(C));
 		Brush(TEXT("T_M_Rat_") + Rat);
-		for (int32 S = 0; S < 3; ++S)
+		for (int32 S = 0; S < RatuchoDefaults::NumAccessorySlots; ++S)
 		{
 			for (const FRatAccessory& A : RatuchoDefaults::Accessories(S))
 			{
@@ -362,11 +366,11 @@ void SRatMainMenu::Launch()
 	}
 	if (bJoinMode)
 	{
-		Owner->JoinMatch(AddressBox.IsValid() ? AddressBox->GetText().ToString() : FString(), Weapon, CharacterIdx, Acc[0], Acc[1], Acc[2]);
+		Owner->JoinMatch(AddressBox.IsValid() ? AddressBox->GetText().ToString() : FString(), Weapon, CharacterIdx, Acc[0], Acc[1], Acc[2], Acc[3], Acc[4]);
 	}
 	else
 	{
-		Owner->StartMatch(NumBots, Weapon, CharacterIdx, Acc[0], Acc[1], Acc[2]);
+		Owner->StartMatch(NumBots, Weapon, CharacterIdx, Acc[0], Acc[1], Acc[2], Acc[3], Acc[4]);
 	}
 }
 
@@ -541,7 +545,7 @@ TSharedRef<SWidget> SRatMainMenu::BuildShowcase()
 			SNew(SImage).Image_Lambda([this]() { return Brush(TEXT("T_M_Rat_") + RatAsset()); })
 		];
 	// camadas das roupas, renderizadas com a mesma câmera do retrato (pescoço → olhos → cabeça)
-	for (int32 S : { 2, 1, 0 })
+	for (int32 S : { 4, 3, 2, 1, 0 })   // calça → blusa → pescoço → olhos → cabeça
 	{
 		Rat->AddSlot()
 		[
@@ -625,7 +629,7 @@ TSharedRef<SWidget> SRatMainMenu::BuildShowcase()
 
 TSharedRef<SWidget> SRatMainMenu::BuildSlotGrid(int32 Slot)
 {
-	TSharedRef<SWrapBox> Grid = SNew(SWrapBox).PreferredSize(4 * 132.f).UseAllottedSize(false).InnerSlotPadding(FVector2D(12.f, 12.f)).HAlign(HAlign_Center);
+	TSharedRef<SWrapBox> Grid = SNew(SWrapBox).PreferredSize(5 * 120.f).UseAllottedSize(false).InnerSlotPadding(FVector2D(10.f, 10.f)).HAlign(HAlign_Center);
 	const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(Slot);
 	for (int32 i = -1; i < Cat.Num(); ++i)
 	{
@@ -635,7 +639,7 @@ TSharedRef<SWidget> SRatMainMenu::BuildSlotGrid(int32 Slot)
 		TSharedPtr<SButton> Btn;
 		Grid->AddSlot()
 		[
-			SNew(SBox).WidthOverride(120.f).HeightOverride(120.f)
+			SNew(SBox).WidthOverride(108.f).HeightOverride(108.f)
 			[
 				SAssignNew(Btn, SButton)
 				.ButtonStyle(&RatMenu::NoStyle())
@@ -657,7 +661,7 @@ TSharedRef<SWidget> SRatMainMenu::BuildSlotGrid(int32 Slot)
 					.HAlign(HAlign_Center).VAlign(VAlign_Center)
 					.Padding(FMargin(8.f))
 					[
-						SNew(SBox).WidthOverride(i < 0 ? 72.f : 100.f).HeightOverride(i < 0 ? 72.f : 100.f)
+						SNew(SBox).WidthOverride(i < 0 ? 66.f : 92.f).HeightOverride(i < 0 ? 66.f : 92.f)
 						[
 							SNew(SImage).Image(Brush(Icon))
 						]
@@ -679,18 +683,18 @@ TSharedRef<SWidget> SRatMainMenu::BuildSlotGrid(int32 Slot)
 
 TSharedRef<SWidget> SRatMainMenu::BuildWardrobe()
 {
-	static const TCHAR* TabIcons[3] = { TEXT("T_M_IconHat"), TEXT("T_M_IconGlasses"), TEXT("T_M_IconShirt") };
-	const FText TabNames[3] = { LOCTEXT("SlotHead", "CABEÇA"), LOCTEXT("SlotEyes", "OLHOS"), LOCTEXT("SlotNeck", "PESCOÇO") };
+	static const TCHAR* TabIcons[5] = { TEXT("T_M_IconHat"), TEXT("T_M_IconGlasses"), TEXT("T_M_Item_RedScarf"), TEXT("T_M_IconShirt"), TEXT("T_M_Item_Jeans") };
+	const FText TabNames[5] = { LOCTEXT("SlotHead", "CABEÇA"), LOCTEXT("SlotEyes", "OLHOS"), LOCTEXT("SlotNeck", "PESCOÇO"), LOCTEXT("SlotTop", "ROUPA"), LOCTEXT("SlotBottom", "CALÇA") };
 
 	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
-	for (int32 S = 0; S < 3; ++S)
+	for (int32 S = 0; S < 5; ++S)
 	{
-		Tabs->AddSlot().AutoWidth().Padding(18.f, 0.f)
+		Tabs->AddSlot().AutoWidth().Padding(8.f, 0.f)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 			[
-				ImageButton(TabIcons[S], FVector2D(112.f, 112.f), SNullWidget::NullWidget, [this, S]() { WardrobeSlot = S; },
+				ImageButton(TabIcons[S], FVector2D(100.f, 100.f), SNullWidget::NullWidget, [this, S]() { WardrobeSlot = S; },
 					TAttribute<bool>::CreateLambda([this, S]() { return WardrobeSlot == S; }))
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 2.f, 0.f, 0.f)
@@ -719,6 +723,8 @@ TSharedRef<SWidget> SRatMainMenu::BuildWardrobe()
 					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[BuildSlotGrid(0)]
 					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[BuildSlotGrid(1)]
 					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[BuildSlotGrid(2)]
+					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[BuildSlotGrid(3)]
+					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[BuildSlotGrid(4)]
 				]
 			]
 		]

@@ -69,6 +69,8 @@ FString ARatuchoGameMode::InitNewPlayer(APlayerController* NewPlayerController, 
 		PS->AccHead = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Head"), -1), -1, RatuchoDefaults::Accessories(0).Num() - 1);
 		PS->AccEyes = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Eyes"), -1), -1, RatuchoDefaults::Accessories(1).Num() - 1);
 		PS->AccNeck = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Neck"), -1), -1, RatuchoDefaults::Accessories(2).Num() - 1);
+		PS->AccTop = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Top"), -1), -1, RatuchoDefaults::Accessories(3).Num() - 1);
+		PS->AccBottom = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Bottom"), -1), -1, RatuchoDefaults::Accessories(4).Num() - 1);
 
 		// "Name" é preenchido pela engine com o nome do computador; usamos "RatName".
 		FString Name = UGameplayStatics::ParseOption(Options, TEXT("RatName"));
@@ -373,6 +375,8 @@ void ARatuchoGameMode::SpawnBots()
 			PS->AccHead = FMath::RandRange(0, 99) < 75 ? FMath::RandRange(0, RatuchoDefaults::Accessories(0).Num() - 1) : -1;
 			PS->AccEyes = FMath::RandRange(0, 99) < 45 ? FMath::RandRange(0, RatuchoDefaults::Accessories(1).Num() - 1) : -1;
 			PS->AccNeck = FMath::RandRange(0, 99) < 40 ? FMath::RandRange(0, RatuchoDefaults::Accessories(2).Num() - 1) : -1;
+			PS->AccTop = FMath::RandRange(0, 99) < 60 ? FMath::RandRange(0, RatuchoDefaults::Accessories(3).Num() - 1) : -1;
+			PS->AccBottom = FMath::RandRange(0, 99) < 60 ? FMath::RandRange(0, RatuchoDefaults::Accessories(4).Num() - 1) : -1;
 			PS->RatColor = RatuchoDefaults::CharacterFurColor(PS->Character);
 		}
 		RestartPlayer(Bot);

@@ -90,5 +90,5 @@ private:
 	int32 Weapon = 0;
 	int32 CharacterIdx = 0;
 	int32 WardrobeSlot = 0;
-	int32 Acc[3] = { -1, -1, -1 };
+	int32 Acc[5] = { -1, -1, -1, -1, -1 };   // cabeça, olhos, pescoço, roupa de cima, roupa de baixo
 };

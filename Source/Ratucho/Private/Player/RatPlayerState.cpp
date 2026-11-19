@@ -14,4 +14,6 @@ void ARatPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ARatPlayerState, AccHead);
 	DOREPLIFETIME(ARatPlayerState, AccEyes);
 	DOREPLIFETIME(ARatPlayerState, AccNeck);
+	DOREPLIFETIME(ARatPlayerState, AccTop);
+	DOREPLIFETIME(ARatPlayerState, AccBottom);
 }
