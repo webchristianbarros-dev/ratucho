@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 
-/** Sons provisórios sintetizados em código (substituir por assets de áudio na Etapa 7). */
+/** Sons sintetizados em código (estilo desenho animado). */
 enum class ERatSfx : uint8
 {
 	FireSlingshot,
@@ -18,11 +18,24 @@ enum class ERatSfx : uint8
 	Countdown,
 	RoundStart,
 	RoundEnd,
-	UiClick
+	UiClick,
+	// gato
+	CatMeow,
+	CatHiss,
+	CatGrowl,
+	// veículos
+	VehicleEnter,
+	VehicleEngine,
+	VehicleCrash,
+	VehicleSkid,
+	// comemoração
+	Fanfare,
+	ConfettiPop,
+	Count
 };
 
 namespace RatSfx
 {
-	/** Toca um efeito. Se Location for informado, é 3D; senão 2D. Nunca roda em servidor dedicado. */
-	RATUCHO_API void PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Location = nullptr);
+	/** Toca um efeito. Se Location for informado, é 3D; senão 2D. Pitch muda a altura (ex.: motor pela velocidade). */
+	RATUCHO_API void PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Location = nullptr, float Pitch = 1.f, float VolumeScale = 1.f);
 }

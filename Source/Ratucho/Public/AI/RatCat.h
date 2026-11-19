@@ -90,6 +90,8 @@ protected:
 	UFUNCTION() void OnRep_Pose();
 
 	UFUNCTION(NetMulticast, Unreliable) void MulticastPounce();
+	/** Voz do gato em todas as máquinas (miado, chiado). */
+	UFUNCTION(NetMulticast, Unreliable) void MulticastCatSound(uint8 Cue);
 
 private:
 	// grafo de pontos livres no chão (só no servidor)
@@ -135,6 +137,7 @@ private:
 	float AnimTime = 0.f;
 	float VisualPounce = 0.f;
 	float GaitPhase = 0.f;
+	double NextMeow = 0.0;
 	float RunBlend = 0.f;
 	void UpdateRig(float Dt, float Speed);
 };

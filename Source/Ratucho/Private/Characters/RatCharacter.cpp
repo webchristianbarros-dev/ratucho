@@ -870,6 +870,10 @@ void ARatCharacter::Tick(float DeltaSeconds)
 			WGS && WGS->Phase == ERatMatchPhase::Ended && WGS->Winner && WGS->Winner == GetPlayerState())
 		{
 			// Comemoração do vencedor: pulinhos girando com o queijo, confete colorido em volta
+			if (CelebrateTime <= 0.f)
+			{
+				RatSfx::PlayCue(this, ERatSfx::Fanfare);   // fanfarra para todos (2D)
+			}
 			CelebrateTime += DeltaSeconds;
 			const float Hop = FMath::Abs(FMath::Sin(CelebrateTime * 6.f));
 			VisualRoot->SetRelativeLocation(BaseLoc + FVector(0.f, 0.f, 42.f * Hop));
@@ -881,6 +885,7 @@ void ARatCharacter::Tick(float DeltaSeconds)
 				static const FLinearColor Colors[] = { FLinearColor(1.f, 0.82f, 0.15f), FLinearColor(1.f, 0.3f, 0.35f), FLinearColor(0.3f, 0.75f, 1.f), FLinearColor(0.45f, 1.f, 0.45f) };
 				const FVector At = GetActorLocation() + FVector(FMath::FRandRange(-120.f, 120.f), FMath::FRandRange(-120.f, 120.f), 160.f);
 				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, Colors[FMath::RandRange(0, 3)], 0.5f, 16, 380.f);
+				RatSfx::PlayCue(this, ERatSfx::ConfettiPop, &At, FMath::FRandRange(0.85f, 1.25f), 0.7f);
 			}
 		}
 		else

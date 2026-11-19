@@ -68,6 +68,7 @@ void ARatVehicle::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(ARatVehicle, bBroken);
 	DOREPLIFETIME(ARatVehicle, BoostUntil);
 	DOREPLIFETIME(ARatVehicle, BoostReadyAt);
+	DOREPLIFETIME(ARatVehicle, bDrifting);
 }
 
 FText ARatVehicle::GetDisplayName() const
@@ -173,6 +174,10 @@ void ARatVehicle::ServerEnter(ARatCharacter* Rat)
 	Box->IgnoreActorWhenMoving(Rat, true);
 	Rat->SetDrivenVehicle(this);
 	AttachDriverLocal();
+	{
+		const FVector L = GetActorLocation();
+		RatSfx::PlayCue(this, ERatSfx::VehicleEnter, &L);   // servidor/host (os clientes tocam no OnRep_Driver)
+	}
 	UE_LOG(LogRatucho, Display, TEXT("[Veh] %s entrou no %s"), *Rat->GetDisplayName(), GetSpec().Name);
 }
 
@@ -191,6 +196,8 @@ void ARatVehicle::OnRep_Driver()
 {
 	if (Driver)
 	{
+		const FVector L = GetActorLocation();
+		RatSfx::PlayCue(this, ERatSfx::VehicleEnter, &L);
 		Box->IgnoreActorWhenMoving(Driver, true);
 		AttachDriverLocal();
 	}
@@ -289,7 +296,7 @@ void ARatVehicle::MulticastCrash_Implementation(FVector_NetQuantize At, float St
 {
 	VisualBump = FMath::Max(VisualBump, Strength);
 	const FVector L = At;
-	RatSfx::PlayCue(this, ERatSfx::HitWorld, &L);
+	RatSfx::PlayCue(this, ERatSfx::VehicleCrash, &L, 1.f, FMath::Clamp(Strength, 0.4f, 1.f));
 }
 
 // ============================================================================ física de arcade
@@ -336,6 +343,7 @@ void ARatVehicle::Simulate(float Dt)
 	// volante: vira mais conforme a velocidade; de ré inverte. Velocidade antiga vira deslize lateral (derrapagem).
 	// Espaço segurado = freio de mão: a traseira solta, vira bem mais e a velocidade vira derrapagem de lado
 	const bool bDrift = bCanDrive && bDriftHeld && bGrounded && FMath::Abs(Speed) > 250.f;
+	bDrifting = bDrift && FMath::Abs(Steer) > 0.2f;
 	const FVector OldVel = GetActorForwardVector() * Speed + LateralVel;
 	const float TurnFactor = FMath::Clamp(FMath::Abs(Speed) / 380.f, 0.f, 1.f) * (bGrounded ? 1.f : 0.35f) * (bDrift ? 1.75f : 1.f);
 	float Yaw = GetActorRotation().Yaw + Steer * S.TurnRate * TurnFactor * FMath::Sign(Speed == 0.f ? 1.f : Speed) * Dt;
@@ -481,6 +489,26 @@ void ARatVehicle::Tick(float DeltaSeconds)
 		}
 	}
 
+	// som em todas as máquinas: motorzinho "putt-putt" mais rápido e agudo com a velocidade; chiado na derrapagem
+	if (Driver && !bBroken)
+	{
+		const float SpeedFrac = FMath::Clamp(FMath::Abs(Speed) / FMath::Max(1.f, GetSpec().MaxSpeed), 0.f, 1.4f);
+		EngineTimer -= Dt;
+		if (EngineTimer <= 0.f)
+		{
+			EngineTimer = FMath::Lerp(0.2f, 0.06f, FMath::Min(1.f, SpeedFrac));
+			const FVector L = GetActorLocation();
+			const float TypePitch = Type == ERatVehicleType::CanCar ? 0.75f : (Type == ERatVehicleType::YogurtCart ? 0.85f : 1.1f);
+			RatSfx::PlayCue(this, ERatSfx::VehicleEngine, &L, TypePitch * (0.8f + 0.8f * SpeedFrac), 0.8f + 0.4f * SpeedFrac);
+		}
+		SkidTimer -= Dt;
+		if (bDrifting && SkidTimer <= 0.f)
+		{
+			SkidTimer = 0.22f;
+			const FVector L = GetActorLocation();
+			RatSfx::PlayCue(this, ERatSfx::VehicleSkid, &L, FMath::FRandRange(0.95f, 1.08f));
+		}
+	}
 	// visual em todas as máquinas: inclina na curva, chacoalha em batidas e no pulo
 	const float YawRate = Dt > 0.f ? FRotator::NormalizeAxis(GetActorRotation().Yaw - LastLoc.Z) / Dt : 0.f; // LastLoc.Z guarda o yaw anterior
 	LastLoc.Z = GetActorRotation().Yaw;

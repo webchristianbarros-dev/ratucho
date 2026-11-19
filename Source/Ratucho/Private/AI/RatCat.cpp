@@ -11,6 +11,7 @@
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "Net/UnrealNetwork.h"
 #include "RatuchoLog.h"
+#include "UI/RatSfx.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -470,6 +471,14 @@ void ARatCat::OnRep_Pose()
 void ARatCat::MulticastPounce_Implementation()
 {
 	VisualPounce = 1.f;
+	const FVector L = GetActorLocation();
+	RatSfx::PlayCue(this, ERatSfx::CatGrowl, &L);
+}
+
+void ARatCat::MulticastCatSound_Implementation(uint8 Cue)
+{
+	const FVector L = GetActorLocation() + FVector(0.f, 0.f, CatHalfHeight);
+	RatSfx::PlayCue(this, static_cast<ERatSfx>(Cue), &L, FMath::FRandRange(0.9f, 1.12f));
 }
 
 void ARatCat::ResetForRound()
@@ -527,6 +536,7 @@ float ARatCat::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, A
 		Prey.Reset();
 		SetState(ERatCatState::Scared, 4.f);
 		UE_LOG(LogRatucho, Display, TEXT("[Cat] assustado com os tiros, fugindo"));
+		MulticastCatSound(static_cast<uint8>(ERatSfx::CatHiss));
 	}
 	else if (Shooter && State != ERatCatState::Scared && !IsHunting() && IsCatchable(Shooter))
 	{
@@ -548,6 +558,7 @@ void ARatCat::CatchRats()
 		{
 			UE_LOG(LogRatucho, Display, TEXT("[Cat] pegou %s"), *Rat->GetDisplayName());
 			Rat->KillByCat();
+			MulticastCatSound(static_cast<uint8>(ERatSfx::CatMeow));   // miado satisfeito
 			Prey.Reset();
 			NextHuntAllowed = GetWorld()->GetTimeSeconds() + 6.0;
 			SetState(ERatCatState::Rest, FMath::FRandRange(4.f, 6.f)); // senta satisfeito por um tempo
@@ -590,6 +601,12 @@ void ARatCat::Think(float Dt)
 	{
 	case ERatCatState::Patrol:
 	{
+		if (Now >= NextMeow)
+		{
+			// de vez em quando mia andando pela cozinha (os ratos ouvem onde ele está)
+			NextMeow = Now + FMath::FRandRange(7.f, 14.f);
+			MulticastCatSound(static_cast<uint8>(ERatSfx::CatMeow));
+		}
 		// preso? escolhe outro destino
 		if (FVector::DistXY(GetActorLocation(), LastProgressLoc) > 120.f)
 		{

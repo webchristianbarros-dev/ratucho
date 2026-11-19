@@ -4,10 +4,13 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWaveProcedural.h"
 
 namespace
 {
+	constexpr int32 SampleRate = 22050;
+
 	struct FTone
 	{
 		float StartHz;
@@ -35,12 +38,143 @@ namespace
 		case ERatSfx::RoundStart:    return { 660.f, 1320.f, 0.35f, 0.5f, 0.f };
 		case ERatSfx::RoundEnd:      return { 1000.f, 250.f, 0.8f, 0.5f, 0.f };
 		case ERatSfx::UiClick:       return { 1200.f, 900.f, 0.04f, 0.25f, 0.f };
+		case ERatSfx::VehicleEnter:  return { 280.f, 640.f, 0.16f, 0.4f, 0.f };   // "boing"
+		case ERatSfx::ConfettiPop:   return { 1800.f, 700.f, 0.07f, 0.3f, 0.5f };
 		default:                     return { 440.f, 440.f, 0.1f, 0.3f, 0.f };
+		}
+	}
+
+	float Square(float Ph) { return FMath::Sin(Ph) > 0.f ? 1.f : -1.f; }
+
+	/** Sons mais ricos (vozes do gato, motor, fanfarra): amostras em [-1, 1] e volume. */
+	bool Synth(ERatSfx Cue, TArray<float>& Out, float& Volume)
+	{
+		FRandomStream Rng(static_cast<int32>(Cue) * 7919 + 13);
+		auto Make = [&Out](float Dur) { Out.SetNumZeroed(FMath::Max(1, FMath::RoundToInt(Dur * SampleRate))); return Out.Num(); };
+		switch (Cue)
+		{
+		case ERatSfx::CatMeow:
+		{
+			// "miau": sobe e desce, com vibrato e harmônicos que abrem (m-i-a-u)
+			const int32 N = Make(0.62f); float Ph = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float A = static_cast<float>(i) / N;
+				const float F0 = (A < 0.35f ? FMath::Lerp(480.f, 860.f, A / 0.35f) : FMath::Lerp(860.f, 420.f, (A - 0.35f) / 0.65f)) * (1.f + 0.025f * FMath::Sin(A * 2.f * PI * 4.f));
+				Ph += 2.f * PI * F0 / SampleRate;
+				const float Open = FMath::Sin(FMath::Clamp(A * 1.3f, 0.f, 1.f) * PI);   // boca abre e fecha
+				const float S = FMath::Sin(Ph) + (0.25f + 0.5f * Open) * FMath::Sin(2.f * Ph) + 0.35f * Open * FMath::Sin(3.f * Ph) + 0.12f * FMath::Sin(4.f * Ph);
+				const float Env = FMath::Min(1.f, A / 0.06f) * FMath::Min(1.f, (1.f - A) / 0.25f);
+				Out[i] = 0.45f * S * Env;
+			}
+			Volume = 0.55f; return true;
+		}
+		case ERatSfx::CatHiss:
+		{
+			// chiado: ruído agudo (diferença entre amostras = passa-alta)
+			const int32 N = Make(0.7f); float Prev = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float A = static_cast<float>(i) / N;
+				const float Nz = Rng.FRandRange(-1.f, 1.f);
+				const float Hp = Nz - Prev; Prev = Nz;
+				const float Env = FMath::Min(1.f, A / 0.05f) * FMath::Square(1.f - A);
+				Out[i] = 0.55f * Hp * Env;
+			}
+			Volume = 0.5f; return true;
+		}
+		case ERatSfx::CatGrowl:
+		{
+			// rosnado do bote: grave serrilhado + ronco
+			const int32 N = Make(0.45f); float Ph = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float A = static_cast<float>(i) / N;
+				const float F = FMath::Lerp(95.f, 140.f, A) * (1.f + 0.1f * FMath::Sin(A * 2.f * PI * 22.f));
+				Ph += 2.f * PI * F / SampleRate;
+				const float Saw = 2.f * (Ph / (2.f * PI) - FMath::FloorToFloat(Ph / (2.f * PI) + 0.5f));
+				const float Env = FMath::Min(1.f, A / 0.08f) * (1.f - A * 0.6f);
+				Out[i] = (0.55f * Saw + 0.25f * Rng.FRandRange(-1.f, 1.f)) * Env;
+			}
+			Volume = 0.6f; return true;
+		}
+		case ERatSfx::VehicleEngine:
+		{
+			// "putt": estalo grave do motorzinho (tocado em sequência, a altura sobe com a velocidade)
+			const int32 N = Make(0.11f); float Ph = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float A = static_cast<float>(i) / N;
+				Ph += 2.f * PI * FMath::Lerp(120.f, 70.f, A) / SampleRate;
+				Out[i] = (0.6f * Square(Ph) + 0.3f * Rng.FRandRange(-1.f, 1.f)) * FMath::Square(1.f - A);
+			}
+			Volume = 0.22f; return true;
+		}
+		case ERatSfx::VehicleCrash:
+		{
+			// batida: baque grave + chapa de lata
+			const int32 N = Make(0.4f); float Ph = 0.f, Ph2 = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float A = static_cast<float>(i) / N;
+				Ph += 2.f * PI * FMath::Lerp(110.f, 45.f, A) / SampleRate;
+				Ph2 += 2.f * PI * 1270.f / SampleRate;
+				Out[i] = (0.6f * FMath::Sin(Ph) * FMath::Exp(-A * 6.f) + 0.35f * Rng.FRandRange(-1.f, 1.f) * FMath::Exp(-A * 10.f)
+					+ 0.2f * FMath::Sin(Ph2) * FMath::Sin(Ph2 * 1.41f) * FMath::Exp(-A * 4.f));
+			}
+			Volume = 0.6f; return true;
+		}
+		case ERatSfx::VehicleSkid:
+		{
+			// derrapagem: chiado de pneu (tom agudo oscilando + ruído)
+			const int32 N = Make(0.28f); float Ph = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float A = static_cast<float>(i) / N;
+				Ph += 2.f * PI * (1500.f + 180.f * FMath::Sin(A * 2.f * PI * 9.f)) / SampleRate;
+				const float Env = FMath::Min(1.f, A / 0.08f) * FMath::Min(1.f, (1.f - A) / 0.2f);
+				Out[i] = (0.35f * FMath::Sin(Ph) + 0.25f * Rng.FRandRange(-1.f, 1.f)) * Env;
+			}
+			Volume = 0.25f; return true;
+		}
+		case ERatSfx::Fanfare:
+		{
+			// fanfarra: dó-mi-sol-dó e o acorde final
+			static const float Notes[] = { 523.25f, 659.25f, 783.99f, 1046.5f };
+			const float NoteLen = 0.13f, Hold = 0.7f;
+			const int32 N = Make(NoteLen * 4 + Hold); float Ph[4] = { 0.f, 0.f, 0.f, 0.f };
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float T = static_cast<float>(i) / SampleRate;
+				const int32 Note = FMath::Min(3, static_cast<int32>(T / NoteLen));
+				float S = 0.f;
+				if (T < NoteLen * 4)
+				{
+					Ph[0] += 2.f * PI * Notes[Note] / SampleRate;
+					const float L = FMath::Fmod(T, NoteLen) / NoteLen;
+					S = (0.5f * Square(Ph[0]) + 0.5f * FMath::Sin(Ph[0])) * FMath::Min(1.f, L / 0.1f) * (1.f - 0.3f * L);
+				}
+				else
+				{
+					const float A = (T - NoteLen * 4) / Hold;
+					for (int32 k = 0; k < 3; ++k)
+					{
+						Ph[k + 1] += 2.f * PI * Notes[k + 1] * (1.f + 0.004f * FMath::Sin(T * 30.f)) / SampleRate;
+						S += 0.33f * (0.4f * Square(Ph[k + 1]) + 0.6f * FMath::Sin(Ph[k + 1]));
+					}
+					S *= FMath::Square(1.f - A);
+				}
+				Out[i] = 0.7f * S;
+			}
+			Volume = 0.5f; return true;
+		}
+		default:
+			return false;
 		}
 	}
 }
 
-void RatSfx::PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Location)
+void RatSfx::PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Location, float Pitch, float VolumeScale)
 {
 	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
 	if (!World && GEngine && GEngine->GameViewport)
@@ -52,42 +186,50 @@ void RatSfx::PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Lo
 		return;
 	}
 
-	const FTone T = GetTone(Cue);
-	constexpr int32 SampleRate = 22050;
-	const int32 NumSamples = FMath::Max(1, FMath::RoundToInt(T.Duration * SampleRate));
+	TArray<float> Out;
+	float Volume = 0.3f;
+	if (!Synth(Cue, Out, Volume))
+	{
+		const FTone T = GetTone(Cue);
+		Volume = T.Volume;
+		const int32 NumSamples = FMath::Max(1, FMath::RoundToInt(T.Duration * SampleRate));
+		Out.SetNumZeroed(NumSamples);
+		float Phase = 0.f;
+		FRandomStream Rng(static_cast<int32>(Cue) * 7919 + 13);
+		for (int32 i = 0; i < NumSamples; ++i)
+		{
+			const float A = static_cast<float>(i) / NumSamples;
+			const float Hz = FMath::Lerp(T.StartHz, T.EndHz, A);
+			Phase += 2.f * PI * Hz / SampleRate;
+			const float Env = FMath::Min(1.f, i / 60.f) * FMath::Square(1.f - A);
+			const float Tone = FMath::Sin(Phase) > 0.f ? 0.6f : -0.6f; // onda quadrada suave (estilo "cartoon")
+			const float Sine = FMath::Sin(Phase);
+			const float Noise = Rng.FRandRange(-1.f, 1.f);
+			Out[i] = FMath::Lerp(0.5f * Tone + 0.5f * Sine, Noise, T.Noise) * Env;
+		}
+	}
 
 	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(GetTransientPackage());
 	Wave->SetSampleRate(SampleRate);
 	Wave->NumChannels = 1;
-	Wave->Duration = T.Duration;
+	Wave->Duration = static_cast<float>(Out.Num()) / SampleRate;
 	Wave->SoundGroup = SOUNDGROUP_Default;
 	Wave->bLooping = false;
-
 	TArray<uint8> Bytes;
-	Bytes.SetNumZeroed(NumSamples * sizeof(int16));
+	Bytes.SetNumZeroed(Out.Num() * sizeof(int16));
 	int16* Samples = reinterpret_cast<int16*>(Bytes.GetData());
-	float Phase = 0.f;
-	FRandomStream Rng(static_cast<int32>(Cue) * 7919 + 13);
-	for (int32 i = 0; i < NumSamples; ++i)
+	for (int32 i = 0; i < Out.Num(); ++i)
 	{
-		const float A = static_cast<float>(i) / NumSamples;
-		const float Hz = FMath::Lerp(T.StartHz, T.EndHz, A);
-		Phase += 2.f * PI * Hz / SampleRate;
-		const float Env = FMath::Min(1.f, i / 60.f) * FMath::Square(1.f - A);
-		const float Tone = FMath::Sin(Phase) > 0.f ? 0.6f : -0.6f; // onda quadrada suave (estilo "cartoon")
-		const float Sine = FMath::Sin(Phase);
-		const float Noise = Rng.FRandRange(-1.f, 1.f);
-		const float S = FMath::Lerp(0.5f * Tone + 0.5f * Sine, Noise, T.Noise) * Env;
-		Samples[i] = static_cast<int16>(FMath::Clamp(S, -1.f, 1.f) * 14000.f);
+		Samples[i] = static_cast<int16>(FMath::Clamp(Out[i], -1.f, 1.f) * 14000.f);
 	}
 	Wave->QueueAudio(Bytes.GetData(), Bytes.Num());
 
 	if (Location)
 	{
-		UGameplayStatics::PlaySoundAtLocation(World, Wave, *Location, T.Volume);
+		UGameplayStatics::PlaySoundAtLocation(World, Wave, *Location, Volume * VolumeScale, Pitch);
 	}
 	else
 	{
-		UGameplayStatics::PlaySound2D(World, Wave, T.Volume);
+		UGameplayStatics::PlaySound2D(World, Wave, Volume * VolumeScale, Pitch);
 	}
 }

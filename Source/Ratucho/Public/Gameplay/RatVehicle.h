@@ -92,6 +92,7 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Broken) bool bBroken = false;
 	UPROPERTY(Replicated) double BoostUntil = 0.0;
 	UPROPERTY(Replicated) double BoostReadyAt = 0.0;
+	UPROPERTY(Replicated) bool bDrifting = false;
 
 	UFUNCTION() void OnRep_Type();
 	UFUNCTION() void OnRep_Driver();
@@ -119,4 +120,6 @@ private:
 	float VisualBump = 0.f;
 	float VisualRoll = 0.f;
 	FVector LastLoc = FVector::ZeroVector;
+	float EngineTimer = 0.f;
+	float SkidTimer = 0.f;
 };
