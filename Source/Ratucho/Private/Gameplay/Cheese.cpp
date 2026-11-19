@@ -29,6 +29,8 @@ ACheese::ACheese()
 	Collision->SetCollisionResponseToAllChannels(ECR_Ignore);
 	Collision->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	Collision->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+	// A câmera (spring arm) não pode bater no queijo carregado nas costas — senão ela "entra" na cabeça do rato.
+	Collision->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	Collision->SetCanEverAffectNavigation(false);
 	RootComponent = Collision;
 
@@ -40,15 +42,24 @@ ACheese::ACheese()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(VisualRoot);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	// Cunha de queijo com furos (Blender). Base no chão: desce o raio da colisão.
+	// Cubo de queijo com furos (Tripo, ~45 cm, origem na base). Base no chão: desce o raio da colisão.
+	// Se o asset novo não existir, cai para a cunha antiga do Blender.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CheeseCube(TEXT("/Game/Ratucho/Assets/Props/SM_CheeseCube.SM_CheeseCube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CheeseArt(TEXT("/Game/Ratucho/Assets/Props/SM_Cheese.SM_Cheese"));
-	if (CheeseArt.Succeeded())
+	float ArtScale = 2.2f;
+	if (CheeseCube.Succeeded())
+	{
+		Mesh->SetStaticMesh(CheeseCube.Object);
+		bArtMesh = true;
+		ArtScale = 1.25f;
+	}
+	else if (CheeseArt.Succeeded())
 	{
 		Mesh->SetStaticMesh(CheeseArt.Object);
 		bArtMesh = true;
 	}
 	Mesh->SetRelativeLocation(FVector(0.f, 0.f, -24.f));
-	Mesh->SetRelativeScale3D(FVector(2.2f));
+	Mesh->SetRelativeScale3D(FVector(ArtScale));
 	Mesh->SetRelativeRotation(FRotator(0.f, 25.f, 0.f));
 
 	Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));

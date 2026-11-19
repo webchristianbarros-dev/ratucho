@@ -10,6 +10,7 @@ class UCameraComponent;
 class USceneComponent;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class URatMovementComponent;
 class URatWeaponComponent;
 class URatPuppetComponent;
@@ -141,6 +142,9 @@ private:
 	double LastFireVisualTime = -100.0;
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FurMIDs;
+
+	/** Material por personagem (índice = ERatCharacterType): Pip, Neve, Vovo. */
+	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> CharacterMaterials;
 	FLinearColor FurColor = FLinearColor(0.5f, 0.45f, 0.42f);
 	float DamageFlash = 0.f;
 	bool bFlashActive = false;

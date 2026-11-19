@@ -1,0 +1,117 @@
+{
+ "SM_CheeseCube": [
+  {
+   "D": "T_CheeseCube_D",
+   "N": null,
+   "RM": null
+  }
+ ],
+ "SM_ToyPlane": [
+  {
+   "D": "T_ToyPlane_P0_D",
+   "N": "T_ToyPlane_P0_N",
+   "RM": "T_ToyPlane_P0_RM"
+  },
+  {
+   "D": "T_ToyPlane_P1_D",
+   "N": "T_ToyPlane_P1_N",
+   "RM": "T_ToyPlane_P1_RM"
+  },
+  {
+   "D": "T_ToyPlane_P21_D",
+   "N": "T_ToyPlane_P21_N",
+   "RM": "T_ToyPlane_P21_RM"
+  },
+  {
+   "D": "T_ToyPlane_P19_D",
+   "N": "T_ToyPlane_P19_N",
+   "RM": "T_ToyPlane_P19_RM"
+  },
+  {
+   "D": "T_ToyPlane_P3_D",
+   "N": "T_ToyPlane_P3_N",
+   "RM": "T_ToyPlane_P3_RM"
+  },
+  {
+   "D": "T_ToyPlane_P8_D",
+   "N": "T_ToyPlane_P8_N",
+   "RM": "T_ToyPlane_P8_RM"
+  },
+  {
+   "D": "T_ToyPlane_P15_D",
+   "N": "T_ToyPlane_P15_N",
+   "RM": "T_ToyPlane_P15_RM"
+  },
+  {
+   "D": "T_ToyPlane_P10_D",
+   "N": "T_ToyPlane_P10_N",
+   "RM": "T_ToyPlane_P10_RM"
+  },
+  {
+   "D": "T_ToyPlane_P17_D",
+   "N": "T_ToyPlane_P17_N",
+   "RM": "T_ToyPlane_P17_RM"
+  },
+  {
+   "D": "T_ToyPlane_P2_D",
+   "N": "T_ToyPlane_P2_N",
+   "RM": "T_ToyPlane_P2_RM"
+  },
+  {
+   "D": "T_ToyPlane_P20_D",
+   "N": "T_ToyPlane_P20_N",
+   "RM": "T_ToyPlane_P20_RM"
+  },
+  {
+   "D": "T_ToyPlane_P7_D",
+   "N": "T_ToyPlane_P7_N",
+   "RM": "T_ToyPlane_P7_RM"
+  }
+ ],
+ "SM_AviatorHelmet": [
+  {
+   "D": "T_AviatorHelmet_D",
+   "N": "T_AviatorHelmet_N",
+   "RM": "T_AviatorHelmet_RM"
+  }
+ ],
+ "SM_TrashCanMetal": [
+  {
+   "D": "T_TrashCanMetal_P0_D",
+   "N": "T_TrashCanMetal_P0_N",
+   "RM": "T_TrashCanMetal_P0_RM"
+  },
+  {
+   "D": "T_TrashCanMetal_P1_D",
+   "N": "T_TrashCanMetal_P1_N",
+   "RM": "T_TrashCanMetal_P1_RM"
+  }
+ ],
+ "SM_Bookcase": [
+  {
+   "D": "T_Bookcase_P13_D",
+   "N": "T_Bookcase_P13_N",
+   "RM": "T_Bookcase_P13_RM"
+  },
+  {
+   "D": "T_Bookcase_P6_D",
+   "N": "T_Bookcase_P6_N",
+   "RM": "T_Bookcase_P6_RM"
+  },
+  {
+   "D": "T_Bookcase_P14_D",
+   "N": "T_Bookcase_P14_N",
+   "RM": "T_Bookcase_P14_RM"
+  },
+  {
+   "D": "T_Bookcase_P7_D",
+   "N": "T_Bookcase_P7_N",
+   "RM": "T_Bookcase_P7_RM"
+  },
+  {
+   "D": "T_Bookcase_P9_D",
+   "N": "T_Bookcase_P9_N",
+   "RM": "T_Bookcase_P9_RM"
+  }
+ ]
+}

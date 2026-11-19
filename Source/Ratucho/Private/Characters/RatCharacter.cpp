@@ -75,11 +75,22 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 	Puppet = CreateDefaultSubobject<URatPuppetComponent>(TEXT("Puppet"));
 	Puppet->SetupAttachment(VisualRoot);
 	Puppet->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+	// Rato do Tripo convertido para o nosso esqueleto (mesmos nomes de ossos); cai para o rato antigo se faltar.
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> RatTripo(TEXT("/Game/Ratucho/Characters/RatTripo/SK_RatTripo.SK_RatTripo"));
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> RatMesh(TEXT("/Game/Ratucho/Characters/Rat/SK_Rat.SK_Rat"));
-	if (RatMesh.Succeeded())
+	if (RatTripo.Succeeded())
+	{
+		Puppet->SetSkinnedAssetAndUpdate(RatTripo.Object);
+	}
+	else if (RatMesh.Succeeded())
 	{
 		Puppet->SetSkinnedAssetAndUpdate(RatMesh.Object);
 	}
+	// Pelagem por personagem (mesma malha): Pip = original, Neve = branca, Vovo = marrom grisalho.
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MatPip(TEXT("/Game/Ratucho/Materials/Tripo/MI_RatPip.MI_RatPip"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MatNeve(TEXT("/Game/Ratucho/Materials/Tripo/MI_RatNeve.MI_RatNeve"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MatVovo(TEXT("/Game/Ratucho/Materials/Tripo/MI_RatVovo.MI_RatVovo"));
+	CharacterMaterials = { MatPip.Object, MatNeve.Object, MatVovo.Object };
 	Puppet->SetCastShadow(true);
 
 	CheeseSocket = CreateDefaultSubobject<USceneComponent>(TEXT("CheeseSocket"));
@@ -371,6 +382,21 @@ void ARatCharacter::ApplyColors()
 	{
 		return;
 	}
+	// Rato do Tripo: uma instância de material por personagem, aplicada em todos os slots.
+	const ARatPlayerState* RatPS = GetPlayerState<ARatPlayerState>();
+	const int32 CharIdx = RatPS ? static_cast<int32>(RatPS->Character) : 0;
+	if (CharacterMaterials.IsValidIndex(CharIdx) && CharacterMaterials[CharIdx] && Puppet->GetMaterialIndex(TEXT("M_RatFur")) == INDEX_NONE)
+	{
+		for (int32 Slot = 0; Slot < Puppet->GetNumMaterials(); ++Slot)
+		{
+			Puppet->SetMaterial(Slot, CharacterMaterials[CharIdx]);
+			if (UMaterialInstanceDynamic* MID = Puppet->CreateDynamicMaterialInstance(Slot))
+			{
+				FurMIDs.Add(MID);
+			}
+		}
+		return;
+	}
 	const int32 FurSlot = Puppet->GetMaterialIndex(TEXT("M_RatFur"));
 	if (FurSlot != INDEX_NONE)
 	{
@@ -536,7 +562,8 @@ void ARatCharacter::Tick(float DeltaSeconds)
 		{
 			if (MID)
 			{
-				MID->SetVectorParameterValue(TEXT("Flash"), C);
+				MID->SetVectorParameterValue(TEXT("Flash"), C);          // material antigo (vetor)
+				MID->SetScalarParameterValue(TEXT("Flash"), DamageFlash);  // M_TripoPBR (escalar)
 			}
 		}
 	}
