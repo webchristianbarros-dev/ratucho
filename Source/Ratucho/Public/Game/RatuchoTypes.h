@@ -139,5 +139,5 @@ namespace RatuchoDefaults
 
 	/** Caminhos dos mapas. */
 	inline const TCHAR* MenuMap = TEXT("/Game/Ratucho/Maps/L_MainMenu");
-	inline const TCHAR* KitchenMap = TEXT("/Game/Ratucho/Maps/Levels/L_Cozinha");
+	inline const TCHAR* KitchenMap = TEXT("/Game/Ratucho/Maps/Levels/L_CozinhaRatazana");   // cozinha própria (a antiga L_Cozinha fica guardada)
 }

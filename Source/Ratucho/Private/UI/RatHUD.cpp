@@ -853,7 +853,8 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 				}
 				continue;
 			}
-			if (!MeshName.StartsWith(TEXT("SM_KK_")) && !MeshName.StartsWith(TEXT("SM_Bookcase")) && !MeshName.StartsWith(TEXT("SM_TrashCan")))
+			const bool bShell = MeshName.Contains(TEXT("Wall")) || MeshName.Contains(TEXT("Floor")) || MeshName.Contains(TEXT("Window")) || MeshName.Contains(TEXT("Door"));
+			if (bShell || (!MeshName.StartsWith(TEXT("SM_RZ_")) && !MeshName.StartsWith(TEXT("SM_KK_")) && !MeshName.StartsWith(TEXT("SM_Bookcase")) && !MeshName.StartsWith(TEXT("SM_TrashCan"))))
 			{
 				continue;
 			}
