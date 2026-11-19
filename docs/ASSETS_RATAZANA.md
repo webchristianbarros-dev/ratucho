@@ -14,6 +14,7 @@ As folhas com várias peças precisam ser **separadas peça a peça**, **reduzid
 | `Personagem_Gato_Poses.glb` | Gato laranja em 6 poses (frente, andando, costas, atacando, sentado, dormindo) | Inimigo / ameaça da cozinha (NPC). **Sem esqueleto.** |
 | `Queijo_Gorgonzola.glb` | Fatia de gorgonzola | O queijo da partida (objetivo). |
 | `Kit_Cozinha.glb` | ~35 móveis/objetos: geladeira vermelha, coifa, armários, fogão, pia, ilha, mesa com toalha xadrez, cadeiras, bancos, barris, micro-ondas, liquidificador, prateleiras, panelas, lixeira, caixotes, vaso de planta | Cenário (cozinha grande). Falta a "casca": piso, paredes, janelas, portas. |
+| `Cozinha_Casca.glb` | 3 paredes com rodapé de madeira (reboco, azulejo com faixa xadrez, tijolo), 3 janelas (cortina xadrez, floreira, redonda), 2 portas (madeira, vermelha com vidro), 3 pisos (xadrez, terracota, tábuas) | Casca da cozinha grande (piso, paredes, janelas, portas) |
 | `Arma_PistolaQueijo.glb` | Pistola feita de queijo | Arma |
 | `Arma_CanhaoKetchup.glb` | Canhão de lata de ketchup | Arma |
 | `Arma_PistolaGosma.glb` | Pistola de gosma verde | Arma |

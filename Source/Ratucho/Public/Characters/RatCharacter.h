@@ -152,6 +152,7 @@ private:
 
 	/** Material por personagem (índice = ERatCharacterType): Pip, Neve, Vovo. */
 	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> CharacterMaterials;
+	UPROPERTY() TArray<TObjectPtr<USkeletalMesh>> CharacterMeshes;
 	FLinearColor FurColor = FLinearColor(0.5f, 0.45f, 0.42f);
 	float DamageFlash = 0.f;
 	bool bFlashActive = false;

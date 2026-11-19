@@ -58,7 +58,7 @@ static FLinearColor HealthColor(float Frac)
 
 ARatHUD::ARatHUD()
 {
-	static ConstructorHelpers::FObjectFinder<UTexture2D> Logo(TEXT("/Game/Ratucho/UI/Textures/T_Logo_Ratucho.T_Logo_Ratucho"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> Logo(TEXT("/Game/Ratucho/UI/Textures/T_Logo_Ratazana.T_Logo_Ratazana"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PPip(TEXT("/Game/Ratucho/UI/Textures/T_Portrait_Pip.T_Portrait_Pip"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PNeve(TEXT("/Game/Ratucho/UI/Textures/T_Portrait_Neve.T_Portrait_Neve"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PVovo(TEXT("/Game/Ratucho/UI/Textures/T_Portrait_Vovo.T_Portrait_Vovo"));
@@ -430,7 +430,7 @@ void ARatHUD::DrawLogoAndPlayers(const ARatuchoGameState* GS, ARatCharacter* Me,
 	}
 	else
 	{
-		Text(TEXT("RATUCHO"), X, 10.f * S(), HudColors::Cheese, 2.0f);
+		Text(TEXT("RATAZANA"), X, 10.f * S(), HudColors::Cheese, 2.0f);
 	}
 
 	// Ranking no estilo da referência: retrato com anel, nome grande, posição em destaque à direita;

@@ -217,3 +217,34 @@ def render_logo(path=None, w=1024, h=340):
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
     return path
+
+
+def render_portraits_ratazana(res=512):
+    """Retratos dos personagens próprios (Ratazana_Base.blend). Saída no nome do enum: Pip=Pedrinho, Neve=Nina, Vovo=Juno."""
+    base = os.path.join(ROOT, "SourceArt", "Blender", "Characters", "Ratazana_Base.blend")
+    bpy.ops.wm.open_mainfile(filepath=base)
+    os.makedirs(OUT, exist_ok=True)
+    sc = _setup_scene(res)
+    cam_d = bpy.data.cameras.new("PortraitCam"); cam_d.lens = 85
+    cam = bpy.data.objects.new("PortraitCam", cam_d); sc.collection.objects.link(cam); sc.camera = cam
+    out = []
+    for name, enum in (("Pedrinho", "Pip"), ("Nina", "Neve"), ("Juno", "Vovo")):
+        o = bpy.data.objects[name]
+        for m in sc.objects:
+            if m.type == "MESH":
+                m.hide_render = m is not o
+        x = o.location.x
+        target = Vector((x, -0.06, 0.585))
+        cam.location = target + Vector((0.25, -1.4, 0.1))
+        _aim(cam, target)
+        for l in [l for l in sc.objects if l.type == "LIGHT"]:
+            bpy.data.objects.remove(l, do_unlink=True)
+        _light("PKey", "AREA", target + Vector((0.45, -0.5, 0.45)), 16, (1.0, 0.92, 0.82), 0.5)
+        _light("PFill", "AREA", target + Vector((-0.55, -0.35, 0.1)), 9, (0.85, 0.9, 1.0), 0.6)
+        _light("PRim", "AREA", target + Vector((-0.2, 0.55, 0.35)), 26, (0.8, 0.88, 1.0), 0.4)
+        raw = os.path.join(OUT, "_raw_%s.png" % enum)
+        sc.render.filepath = raw
+        bpy.ops.render.render(write_still=True)
+        out.append(_circle_crop(raw, os.path.join(OUT, "T_Portrait_%s.png" % enum)))
+        os.remove(raw)
+    return out
