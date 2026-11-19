@@ -33,7 +33,9 @@ def import_textures():
         if not tex:
             log("falhou " + t.filename)
             continue
-        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_EDITOR_ICON)
+        big = t.destination_name.startswith(("T_M_Background", "T_M_Layer_", "T_M_Rat_", "T_M_Grid", "T_M_Board", "T_M_Pedestal"))
+        # imagens grandes do menu comprimidas (com alfa); ícones e HUD sem compressão (nitidez)
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT if big else unreal.TextureCompressionSettings.TC_EDITOR_ICON)
         tex.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
         tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_UI)
         tex.set_editor_property("srgb", True)

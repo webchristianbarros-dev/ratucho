@@ -26,10 +26,10 @@ class RATUCHO_API ARatMenuPlayerController : public APlayerController
 
 public:
 	/** Hospeda uma partida (Listen Server) na Cozinha. */
-	void StartMatch(int32 NumBots, int32 Weapon, int32 CharacterIndex = 0);
+	void StartMatch(int32 NumBots, int32 Weapon, int32 CharacterIndex = 0, int32 Head = -1, int32 Eyes = -1, int32 Neck = -1);
 
 	/** Entra na partida de outro jogador na rede local. */
-	void JoinMatch(const FString& Address, int32 Weapon, int32 CharacterIndex = 0);
+	void JoinMatch(const FString& Address, int32 Weapon, int32 CharacterIndex = 0, int32 Head = -1, int32 Eyes = -1, int32 Neck = -1);
 
 	/** Alterna Baixo → Médio → Alto e aplica. Retorna o novo rótulo. */
 	FText CycleGraphicsQuality();

@@ -3,14 +3,19 @@
 #include "Game/RatuchoMenuGameMode.h"
 #include "Game/RatuchoTypes.h"
 #include "Player/RatPlayerController.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Engine/Texture2D.h"
 #include "Styling/CoreStyle.h"
 #include "UI/RatSfx.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBackgroundBlur.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -158,318 +163,751 @@ void SRatInGameMenu::Construct(const FArguments& InArgs)
 }
 
 // ============================================================================
-// SRatMainMenu
+// SRatMainMenu — RATAZANA
 // ============================================================================
+
+namespace RatMenu
+{
+	const FLinearColor Cream(1.f, 0.95f, 0.84f);
+	const FLinearColor Yellow(1.f, 0.82f, 0.18f);
+	const FLinearColor DarkBrown(0.16f, 0.08f, 0.03f);
+	const FLinearColor Outline(0.12f, 0.06f, 0.02f, 1.f);
+
+	FSlateFontInfo Font(int32 Size, float OutlineSize = 2.f, const char* Face = "Black")
+	{
+		FSlateFontInfo F = FCoreStyle::GetDefaultFontStyle(Face, Size);
+		F.OutlineSettings.OutlineSize = FMath::RoundToInt(OutlineSize);
+		F.OutlineSettings.OutlineColor = Outline;
+		return F;
+	}
+
+	TSharedRef<STextBlock> Label(const TAttribute<FText>& Txt, int32 Size, const FLinearColor& Color = Cream, float OutlineSize = 2.f)
+	{
+		return SNew(STextBlock).Text(Txt).Font(Font(Size, OutlineSize)).ColorAndOpacity(FSlateColor(Color))
+			.Justification(ETextJustify::Center)
+			.ShadowOffset(FVector2D(0.f, 3.f)).ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.45f));
+	}
+
+	const FButtonStyle& NoStyle()
+	{
+		static FButtonStyle S = FButtonStyle()
+			.SetNormal(FSlateNoResource()).SetHovered(FSlateNoResource()).SetPressed(FSlateNoResource()).SetDisabled(FSlateNoResource())
+			.SetNormalPadding(FMargin(0.f)).SetPressedPadding(FMargin(0.f));
+		return S;
+	}
+
+	/** Dicas da tela de carregamento. */
+	const TArray<FText>& Tips()
+	{
+		static const TArray<FText> T = {
+			LOCTEXT("Tip1", "Termine a partida com o queijo para vencer!"),
+			LOCTEXT("Tip2", "O queijo deixa um rastro dourado: siga o brilho no mapa."),
+			LOCTEXT("Tip3", "Teclas 1 a 4 ou a rodinha do mouse trocam de arma."),
+			LOCTEXT("Tip4", "A gosma verde e o ketchup acertam em área: mire perto dos ratos."),
+			LOCTEXT("Tip5", "Quem carrega o queijo fica mais lento. Proteja-se atrás dos móveis!"),
+			LOCTEXT("Tip6", "Segure Shift para correr e Espaço para pular nos balcões."),
+		};
+		return T;
+	}
+}
+
+const FSlateBrush* SRatMainMenu::Brush(const FString& Name)
+{
+	if (const TSharedPtr<FSlateBrush>* Found = Brushes.Find(Name))
+	{
+		return Found->Get();
+	}
+	TSharedPtr<FSlateBrush> B = MakeShared<FSlateBrush>();
+	const FString Path = FString::Printf(TEXT("/Game/Ratucho/UI/Textures/%s.%s"), *Name, *Name);
+	if (UTexture2D* T = LoadObject<UTexture2D>(nullptr, *Path))
+	{
+		Textures.Add(TStrongObjectPtr<UTexture2D>(T));
+		B->SetResourceObject(T);
+		B->ImageSize = FVector2D(T->GetSizeX(), T->GetSizeY());
+		B->DrawAs = ESlateBrushDrawType::Image;
+	}
+	else
+	{
+		B->DrawAs = ESlateBrushDrawType::NoDrawType;
+	}
+	Brushes.Add(Name, B);
+	return B.Get();
+}
+
+FString SRatMainMenu::RatAsset() const
+{
+	return RatuchoDefaults::CharacterAssetName(static_cast<ERatCharacterType>(CharacterIdx));
+}
+
+void SRatMainMenu::GoTo(int32 NewPage)
+{
+	Page = NewPage;
+	PageTime = 0.0;
+}
 
 void SRatMainMenu::Construct(const FArguments& InArgs)
 {
 	Owner = InArgs._Owner;
 	MaxBots = FMath::Max(0, InArgs._MaxBots);
 	NumBots = FMath::Clamp(InArgs._DefaultBots, 0, MaxBots);
+	Page = FMath::Clamp(InArgs._StartPage, 0, 3);
+	CharacterIdx = FMath::Clamp(InArgs._StartChar, 0, 2);
+	for (int32 S = 0; S < 3; ++S)
+	{
+		Acc[S] = FMath::Clamp(InArgs._StartAcc[S], -1, RatuchoDefaults::Accessories(S).Num() - 1);
+	}
+	TipIndex = FMath::RandRange(0, RatMenu::Tips().Num() - 1);
+	NoBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
+	TileBrush = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.1f, 0.05f, 0.02f, 0.72f), 16.f, FLinearColor(0.42f, 0.24f, 0.1f, 1.f), 3.f);
+	TileSelBrush = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.35f, 0.2f, 0.05f, 0.9f), 16.f, RatMenu::Yellow, 5.f);
+
+	// Pré-carrega as imagens grandes para não engasgar ao trocar de rato ou de roupa.
+	for (int32 C = 0; C < 3; ++C)
+	{
+		const FString Rat = RatuchoDefaults::CharacterAssetName(static_cast<ERatCharacterType>(C));
+		Brush(TEXT("T_M_Rat_") + Rat);
+		for (int32 S = 0; S < 3; ++S)
+		{
+			for (const FRatAccessory& A : RatuchoDefaults::Accessories(S))
+			{
+				Brush(FString::Printf(TEXT("T_M_Layer_%s_%s"), A.Id, *Rat));
+			}
+		}
+	}
 
 	ChildSlot
 	[
 		SNew(SOverlay)
+		// fundo: a cozinha do jogo, desfocada e escurecida
 		+ SOverlay::Slot()
 		[
-			SNew(SImage).Image(RatUI::White()).ColorAndOpacity(FSlateColor(FLinearColor(0.93f, 0.8f, 0.6f)))
-		]
-		+ SOverlay::Slot().VAlign(VAlign_Bottom)
-		[
-			// "piso" xadrez estilizado
-			SNew(SBox).HeightOverride(220.f)
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFill)
 			[
-				SNew(SImage).Image(RatUI::White()).ColorAndOpacity(FSlateColor(FLinearColor(0.62f, 0.42f, 0.26f)))
+				SNew(SImage).Image(Brush(TEXT("T_M_Background")))
 			]
 		]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		+ SOverlay::Slot()
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-			[
-				SNew(STextBlock).Text(LOCTEXT("Title", "RATUCHO")).Font(RatUI::Font(110)).ColorAndOpacity(FSlateColor(RatUI::Cheese))
-				.ShadowOffset(FVector2D(5.f, 5.f)).ShadowColorAndOpacity(FLinearColor(0.35f, 0.18f, 0.05f, 1.f))
-			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 30.f)
-			[
-				RatUI::MakeLabel(LOCTEXT("Tagline", "Cheese. Chaos. Survive."), 24, RatUI::Brown)
-			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-			[
-				SNew(SBorder)
-				.BorderImage(RatUI::White())
-				.BorderBackgroundColor(FLinearColor(0.1f, 0.06f, 0.03f, 0.85f))
-				.Padding(FMargin(36.f, 24.f))
-				[
-					SNew(SWidgetSwitcher)
-					.WidgetIndex_Lambda([this]() { return Page; })
-					+ SWidgetSwitcher::Slot()[BuildHome()]
-					+ SWidgetSwitcher::Slot()[BuildSetup()]
-					+ SWidgetSwitcher::Slot()[BuildJoin()]
-				]
-			]
+			SNew(SBackgroundBlur).BlurStrength_Lambda([this]() { return Page == Intro ? 2.f : (Page == Setup ? 9.f : 5.f); })
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SImage).Image(FCoreStyle::Get().GetBrush("GenericWhiteBox"))
+			.ColorAndOpacity_Lambda([this]()
+			{
+				const float A = Page == Intro ? 0.55f : (Page == Setup ? 0.42f : 0.3f);
+				return FSlateColor(FLinearColor(0.08f, 0.04f, 0.02f, A));
+			})
+		]
+		+ SOverlay::Slot()
+		[
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([this]() { return Page; })
+			+ SWidgetSwitcher::Slot()[BuildIntro()]
+			+ SWidgetSwitcher::Slot()[BuildHome()]
+			+ SWidgetSwitcher::Slot()[BuildSetup()]
+			+ SWidgetSwitcher::Slot()[BuildLoading()]
 		]
 	];
 }
 
+void SRatMainMenu::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	Time += InDeltaTime;
+	PageTime += InDeltaTime;
+	if (Page == Intro && PageTime > 4.5)
+	{
+		GoTo(Home);
+	}
+	// Carregando: espera alguns quadros com a tela desenhada antes de abrir o mapa (o OpenLevel trava a janela).
+	if (Page == Loading && !bLaunched && PageTime > 0.6)
+	{
+		bLaunched = true;
+		Launch();
+	}
+}
+
+FReply SRatMainMenu::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (Page == Intro && PageTime > 0.4)
+	{
+		RatSfx::PlayCue(nullptr, ERatSfx::UiClick);
+		GoTo(Home);
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+FReply SRatMainMenu::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (Page == Intro && PageTime > 0.4)
+	{
+		GoTo(Home);
+		return FReply::Handled();
+	}
+	if (Page == Setup && InKeyEvent.GetKey() == EKeys::Escape)
+	{
+		GoTo(Home);
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+void SRatMainMenu::Launch()
+{
+	if (!Owner.IsValid())
+	{
+		return;
+	}
+	if (bJoinMode)
+	{
+		Owner->JoinMatch(AddressBox.IsValid() ? AddressBox->GetText().ToString() : FString(), Weapon, CharacterIdx, Acc[0], Acc[1], Acc[2]);
+	}
+	else
+	{
+		Owner->StartMatch(NumBots, Weapon, CharacterIdx, Acc[0], Acc[1], Acc[2]);
+	}
+}
+
+TSharedRef<SWidget> SRatMainMenu::ImageButton(const FString& Tex, const FVector2D& Size, const TSharedRef<SWidget>& Content, TFunction<void()> OnClick, TAttribute<bool> Selected)
+{
+	TSharedRef<TWeakPtr<SButton>> Weak = MakeShared<TWeakPtr<SButton>>();
+	TSharedPtr<SButton> Btn;
+	TSharedRef<SWidget> Root = SNew(SBox).WidthOverride(Size.X).HeightOverride(Size.Y)
+	[
+		SAssignNew(Btn, SButton)
+		.ButtonStyle(&RatMenu::NoStyle())
+		.ContentPadding(FMargin(0.f))
+		.HAlign(HAlign_Fill).VAlign(VAlign_Fill)
+		.OnClicked_Lambda([OnClick]()
+		{
+			RatSfx::PlayCue(nullptr, ERatSfx::UiClick);
+			if (OnClick) { OnClick(); }
+			return FReply::Handled();
+		})
+		[
+			SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				SNew(SImage).Image(Brush(Tex))
+				.ColorAndOpacity_Lambda([Weak, Selected]()
+				{
+					const TSharedPtr<SButton> B = Weak->Pin();
+					const bool bHot = (B.IsValid() && B->IsHovered()) || Selected.Get();
+					return FSlateColor(bHot ? FLinearColor(1.12f, 1.08f, 1.f) : FLinearColor(0.93f, 0.9f, 0.88f));
+				})
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				Content
+			]
+		]
+	];
+	*Weak = Btn;
+	Btn->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+	Btn->SetRenderTransform(TAttribute<TOptional<FSlateRenderTransform>>::CreateLambda([Weak, Selected]()
+	{
+		float S = Selected.Get() ? 1.05f : 1.f;
+		if (const TSharedPtr<SButton> B = Weak->Pin())
+		{
+			if (B->IsPressed()) { S = 0.95f; }
+			else if (B->IsHovered()) { S = FMath::Max(S, 1.06f); }
+		}
+		return TOptional<FSlateRenderTransform>(FSlateRenderTransform(S));
+	}));
+	return Root;
+}
+
+// ---------------------------------------------------------------------------- abertura
+
+TSharedRef<SWidget> SRatMainMenu::BuildIntro()
+{
+	return SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+		[
+			SNew(SBox).WidthOverride(1200.f).HeightOverride(396.f)
+			.RenderTransformPivot(FVector2D(0.5f, 0.5f))
+			.RenderTransform_Lambda([this]()
+			{
+				// entra crescendo com um "quique" e depois respira devagar
+				const float T = FMath::Clamp(static_cast<float>(PageTime) / 0.9f, 0.f, 1.f);
+				const float Pop = 1.f + 0.12f * FMath::Sin(T * PI) * (1.f - T);
+				const float Breath = 1.f + 0.015f * FMath::Sin(static_cast<float>(Time) * 2.f);
+				return TOptional<FSlateRenderTransform>(FSlateRenderTransform((0.7f + 0.3f * FMath::InterpEaseOut(0.f, 1.f, T, 3.f)) * Pop * Breath));
+			})
+			[
+				SNew(SImage).Image(Brush(TEXT("T_Logo_Ratazana")))
+				.ColorAndOpacity_Lambda([this]() { return FSlateColor(FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(static_cast<float>(PageTime) / 0.6f, 0.f, 1.f))); })
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 40.f, 0.f, 0.f)
+		[
+			RatMenu::Label(LOCTEXT("PressAny", "CLIQUE PARA COMEÇAR"), 30)
+		]
+	];
+}
+
+// ---------------------------------------------------------------------------- início
+
 TSharedRef<SWidget> SRatMainMenu::BuildHome()
 {
 	TWeakObjectPtr<ARatMenuPlayerController> W = Owner;
+	const FVector2D PlankSize(600.f, 96.f);
+
+	auto Showcase = [this](const TCHAR* Rat, bool bMirror)
+	{
+		return SNew(SBox).WidthOverride(480.f).HeightOverride(640.f)
+			.RenderTransformPivot(FVector2D(0.5f, 1.f))
+			.RenderTransform_Lambda([this, bMirror]()
+			{
+				const float Bob = 1.f + 0.012f * FMath::Sin(static_cast<float>(Time) * 2.4f + (bMirror ? 1.7f : 0.f));
+				return TOptional<FSlateRenderTransform>(FSlateRenderTransform(FScale2f(bMirror ? -1.f : 1.f, Bob)));
+			})
+			[
+				SNew(SImage).Image(Brush(FString(TEXT("T_M_Rat_")) + Rat))
+			];
+	};
+
+	return SNew(SOverlay)
+		// ratos de enfeite nas laterais
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(40.f, 0.f, 0.f, 10.f)
+		[
+			Showcase(TEXT("Pedrinho"), false)
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 40.f, 10.f)
+		[
+			Showcase(TEXT("Nina"), true)
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 26.f)
+			[
+				SNew(SBox).WidthOverride(860.f).HeightOverride(284.f)
+				.RenderTransformPivot(FVector2D(0.5f, 0.5f))
+				.RenderTransform_Lambda([this]()
+				{
+					return TOptional<FSlateRenderTransform>(FSlateRenderTransform(FVector2f(0.f, 6.f * FMath::Sin(static_cast<float>(Time) * 1.6f))));
+				})
+				[
+					SNew(SImage).Image(Brush(TEXT("T_Logo_Ratazana")))
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 14.f)
+			[
+				ImageButton(TEXT("T_M_CheesePlate"), FVector2D(470.f, 210.f),
+					RatMenu::Label(LOCTEXT("Play", "JOGAR"), 64, RatMenu::Cream, 4.f),
+					[this]() { bJoinMode = false; GoTo(Setup); })
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f)
+			[
+				ImageButton(TEXT("T_M_Plank"), PlankSize,
+					RatMenu::Label(LOCTEXT("JoinLan", "ENTRAR NA PARTIDA (LAN)"), 28),
+					[this]() { bJoinMode = true; GoTo(Setup); })
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f)
+			[
+				ImageButton(TEXT("T_M_Plank"), PlankSize,
+					RatMenu::Label(TAttribute<FText>::CreateLambda([W]()
+					{
+						return FText::Format(LOCTEXT("GraphicsQ", "GRÁFICOS: {0}"), W.IsValid() ? W->GetGraphicsQualityLabel().ToUpper() : FText::GetEmpty());
+					}), 28),
+					[W]() { if (W.IsValid()) { W->CycleGraphicsQuality(); } })
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f)
+			[
+				ImageButton(TEXT("T_M_Plank"), PlankSize,
+					RatMenu::Label(LOCTEXT("QuitBtn", "SAIR"), 28),
+					[W]() { if (W.IsValid()) { W->QuitGame(); } })
+			]
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 0.f, 18.f)
+		[
+			SNew(STextBlock).Text(LOCTEXT("Footer", "Pegue o queijo. Segure até o fim. Sobreviva à cozinha."))
+			.Font(RatMenu::Font(16, 1.f, "Bold")).ColorAndOpacity(FSlateColor(FLinearColor(1.f, 0.92f, 0.75f, 0.85f)))
+		];
+}
+
+// ---------------------------------------------------------------------------- escolha do rato + guarda-roupa
+
+TSharedRef<SWidget> SRatMainMenu::BuildShowcase()
+{
+	TSharedRef<SOverlay> Rat = SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SImage).Image_Lambda([this]() { return Brush(TEXT("T_M_Rat_") + RatAsset()); })
+		];
+	// camadas das roupas, renderizadas com a mesma câmera do retrato (pescoço → olhos → cabeça)
+	for (int32 S : { 2, 1, 0 })
+	{
+		Rat->AddSlot()
+		[
+			SNew(SImage).Image_Lambda([this, S]() -> const FSlateBrush*
+			{
+				const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(S);
+				if (!Cat.IsValidIndex(Acc[S]))
+				{
+					return &NoBrush;
+				}
+				return Brush(FString::Printf(TEXT("T_M_Layer_%s_%s"), Cat[Acc[S]].Id, *RatAsset()));
+			})
+		];
+	}
+
+	auto Arrow = [this](const FText& Glyph, int32 Dir)
+	{
+		return ImageButton(TEXT("T_M_PlankSmall"), FVector2D(118.f, 96.f), RatMenu::Label(Glyph, 46, RatMenu::Yellow, 3.f),
+			[this, Dir]() { CharacterIdx = (CharacterIdx + Dir + 3) % 3; });
+	};
+
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 		[
-			RatUI::MakeButton(LOCTEXT("Start", "Iniciar"), FOnClicked::CreateLambda([this]() { Page = 1; return FReply::Handled(); }), FSlateColor(FLinearColor(0.85f, 0.55f, 0.05f)), 420.f, 28)
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeButton(LOCTEXT("Join", "Entrar em partida (LAN)"), FOnClicked::CreateLambda([this]() { Page = 2; return FReply::Handled(); }))
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			SNew(SBox).WidthOverride(420.f).Padding(FMargin(0.f, 6.f))
+			SNew(SOverlay)
+			// pedestal embaixo, rato em pé em cima dele
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom)
 			[
-				SNew(SButton)
-				.ButtonColorAndOpacity(RatUI::Button)
-				.HAlign(HAlign_Center)
-				.ContentPadding(FMargin(18.f, 12.f))
-				.OnClicked_Lambda([W]()
+				SNew(SBox).WidthOverride(580.f).HeightOverride(358.f)
+				[
+					SNew(SImage).Image(Brush(TEXT("T_M_Pedestal")))
+				]
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 0.f, 150.f)
+			[
+				SNew(SBox).WidthOverride(465.f).HeightOverride(620.f)
+				.RenderTransformPivot(FVector2D(0.5f, 1.f))
+				.RenderTransform_Lambda([this]()
+				{
+					return TOptional<FSlateRenderTransform>(FSlateRenderTransform(FScale2f(1.f, 1.f + 0.01f * FMath::Sin(static_cast<float>(Time) * 2.6f))));
+				})
+				[
+					Rat
+				]
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(0.f, 0.f, 0.f, 120.f)
+			[
+				Arrow(LOCTEXT("Prev", "<"), -1)
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Center).Padding(0.f, 0.f, 0.f, 120.f)
+			[
+				Arrow(LOCTEXT("Next", ">"), 1)
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top)
+			[
+				SNew(SBox).WidthOverride(780.f).HeightOverride(760.f) // define a área do palco
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, -40.f, 0.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(520.f).HeightOverride(116.f)
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()[SNew(SImage).Image(Brush(TEXT("T_M_PlateInset")))]
+				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[
+					RatMenu::Label(TAttribute<FText>::CreateLambda([this]() { return RatuchoDefaults::CharacterDisplayName(static_cast<ERatCharacterType>(CharacterIdx)).ToUpper(); }), 44, RatMenu::Yellow, 3.f)
+				]
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f, 0.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(600.f)
+			[
+				SNew(STextBlock).Font(RatMenu::Font(18, 1.f, "Bold")).ColorAndOpacity(FSlateColor(RatMenu::Cream))
+				.Justification(ETextJustify::Center).AutoWrapText(true)
+				.Text_Lambda([this]() { return RatuchoDefaults::CharacterDescription(static_cast<ERatCharacterType>(CharacterIdx)); })
+			]
+		];
+}
+
+TSharedRef<SWidget> SRatMainMenu::BuildSlotGrid(int32 Slot)
+{
+	TSharedRef<SWrapBox> Grid = SNew(SWrapBox).PreferredSize(4 * 132.f).UseAllottedSize(false).InnerSlotPadding(FVector2D(12.f, 12.f)).HAlign(HAlign_Center);
+	const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(Slot);
+	for (int32 i = -1; i < Cat.Num(); ++i)
+	{
+		const FString Icon = i < 0 ? FString(TEXT("T_M_Cross")) : FString::Printf(TEXT("T_M_Item_%s"), Cat[i].Id);
+		const FText Tip = i < 0 ? LOCTEXT("NoItem", "Nenhum") : FText::FromString(Cat[i].Name);
+		TSharedRef<TWeakPtr<SButton>> Weak = MakeShared<TWeakPtr<SButton>>();
+		TSharedPtr<SButton> Btn;
+		Grid->AddSlot()
+		[
+			SNew(SBox).WidthOverride(120.f).HeightOverride(120.f)
+			[
+				SAssignNew(Btn, SButton)
+				.ButtonStyle(&RatMenu::NoStyle())
+				.ContentPadding(FMargin(0.f))
+				.ToolTipText(Tip)
+				.OnClicked_Lambda([this, Slot, i]()
 				{
 					RatSfx::PlayCue(nullptr, ERatSfx::UiClick);
-					if (W.IsValid()) { W->CycleGraphicsQuality(); }
+					Acc[Slot] = i;
 					return FReply::Handled();
 				})
 				[
-					SNew(STextBlock)
-					.Font(RatUI::Font(22))
-					.ColorAndOpacity(FSlateColor(FLinearColor::White))
-					.Text_Lambda([W]()
+					SNew(SBorder)
+					.BorderImage_Lambda([this, Slot, i, Weak]()
 					{
-						return FText::Format(LOCTEXT("Graphics", "Gráficos: {0}"), W.IsValid() ? W->GetGraphicsQualityLabel() : FText::GetEmpty());
+						const TSharedPtr<SButton> B = Weak->Pin();
+						return (Acc[Slot] == i || (B.IsValid() && B->IsHovered())) ? TileSelBrush.Get() : TileBrush.Get();
 					})
+					.HAlign(HAlign_Center).VAlign(VAlign_Center)
+					.Padding(FMargin(8.f))
+					[
+						SNew(SBox).WidthOverride(i < 0 ? 72.f : 100.f).HeightOverride(i < 0 ? 72.f : 100.f)
+						[
+							SNew(SImage).Image(Brush(Icon))
+						]
+					]
 				]
 			]
+		];
+		*Weak = Btn;
+		Btn->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+		Btn->SetRenderTransform(TAttribute<TOptional<FSlateRenderTransform>>::CreateLambda([this, Slot, i, Weak]()
+		{
+			const TSharedPtr<SButton> B = Weak->Pin();
+			const float S = (B.IsValid() && B->IsPressed()) ? 0.94f : ((B.IsValid() && B->IsHovered()) ? 1.07f : (Acc[Slot] == i ? 1.03f : 1.f));
+			return TOptional<FSlateRenderTransform>(FSlateRenderTransform(S));
+		}));
+	}
+	return Grid;
+}
+
+TSharedRef<SWidget> SRatMainMenu::BuildWardrobe()
+{
+	static const TCHAR* TabIcons[3] = { TEXT("T_M_IconHat"), TEXT("T_M_IconGlasses"), TEXT("T_M_IconShirt") };
+	const FText TabNames[3] = { LOCTEXT("SlotHead", "CABEÇA"), LOCTEXT("SlotEyes", "OLHOS"), LOCTEXT("SlotNeck", "PESCOÇO") };
+
+	TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
+	for (int32 S = 0; S < 3; ++S)
+	{
+		Tabs->AddSlot().AutoWidth().Padding(18.f, 0.f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				ImageButton(TabIcons[S], FVector2D(112.f, 112.f), SNullWidget::NullWidget, [this, S]() { WardrobeSlot = S; },
+					TAttribute<bool>::CreateLambda([this, S]() { return WardrobeSlot == S; }))
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 2.f, 0.f, 0.f)
+			[
+				SNew(STextBlock).Text(TabNames[S]).Font(RatMenu::Font(18, 2.f))
+				.ColorAndOpacity_Lambda([this, S]() { return FSlateColor(WardrobeSlot == S ? RatMenu::Yellow : RatMenu::Cream); })
+			]
+		];
+	}
+
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 8.f)
+		[
+			Tabs
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 		[
-			RatUI::MakeButton(LOCTEXT("QuitGame", "Sair"), FOnClicked::CreateLambda([W]()
-			{
-				if (W.IsValid()) { W->QuitGame(); }
-				return FReply::Handled();
-			}), FSlateColor(FLinearColor(0.45f, 0.12f, 0.1f)))
-		];
-}
-
-TSharedRef<SWidget> SRatMainMenu::BuildCharacterPicker()
-{
-	auto CharButton = [this](int32 Index)
-	{
-		const ERatCharacterType Type = static_cast<ERatCharacterType>(Index);
-		const FLinearColor Fur = RatuchoDefaults::CharacterFurColor(Type);
-		return SNew(SBox).WidthOverride(230.f).Padding(FMargin(6.f, 4.f))
-		[
-			SNew(SButton)
-			.ButtonColorAndOpacity_Lambda([this, Index]() { return CharacterIdx == Index ? RatUI::Selected : RatUI::Button; })
-			.ContentPadding(FMargin(10.f, 10.f))
-			.OnClicked_Lambda([this, Index]()
-			{
-				RatSfx::PlayCue(nullptr, ERatSfx::UiClick);
-				CharacterIdx = Index;
-				return FReply::Handled();
-			})
+			SNew(SBox).WidthOverride(760.f).HeightOverride(429.f)
 			[
-				SNew(SVerticalBox)
-				// amostra da pelagem (círculo de cor) + nome
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				SNew(SOverlay)
+				+ SOverlay::Slot()[SNew(SImage).Image(Brush(TEXT("T_M_Board")))]
+				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(60.f, 46.f, 60.f, 46.f))
 				[
-					SNew(SBox).WidthOverride(46.f).HeightOverride(46.f)
-					[
-						SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FSlateColor(Fur))
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f, 0.f, 0.f)
-				[
-					SNew(STextBlock).Text(RatuchoDefaults::CharacterDisplayName(Type)).Font(RatUI::Font(20)).ColorAndOpacity(FSlateColor(FLinearColor::White))
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
-				[
-					SNew(STextBlock).Text(RatuchoDefaults::CharacterDescription(Type)).Font(RatUI::Font(12, false)).ColorAndOpacity(FSlateColor(RatUI::Cream))
-					.AutoWrapText(true).Justification(ETextJustify::Center)
+					SNew(SWidgetSwitcher)
+					.WidgetIndex_Lambda([this]() { return WardrobeSlot; })
+					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[BuildSlotGrid(0)]
+					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[BuildSlotGrid(1)]
+					+ SWidgetSwitcher::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[BuildSlotGrid(2)]
 				]
 			]
-		];
-	};
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()[CharButton(0)]
-		+ SHorizontalBox::Slot().AutoWidth()[CharButton(1)]
-		+ SHorizontalBox::Slot().AutoWidth()[CharButton(2)];
-}
-
-TSharedRef<SWidget> SRatMainMenu::BuildWeaponPicker()
-{
-	auto WeaponButton = [this](int32 Index)
-	{
-		const FRatWeaponStats Stats = RatuchoDefaults::MakeWeaponStats(static_cast<ERatWeaponType>(Index));
-		return SNew(SBox).WidthOverride(230.f).Padding(FMargin(5.f, 4.f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
 		[
-			SNew(SButton)
-			.ButtonColorAndOpacity_Lambda([this, Index]() { return Weapon == Index ? RatUI::Selected : RatUI::Button; })
-			.ContentPadding(FMargin(12.f, 10.f))
-			.OnClicked_Lambda([this, Index]()
+			SNew(STextBlock).Font(RatMenu::Font(20, 2.f)).ColorAndOpacity(FSlateColor(RatMenu::Cream))
+			.Text_Lambda([this]()
 			{
-				RatSfx::PlayCue(nullptr, ERatSfx::UiClick);
-				Weapon = Index;
-				return FReply::Handled();
+				const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(WardrobeSlot);
+				return Cat.IsValidIndex(Acc[WardrobeSlot]) ? FText::FromString(Cat[Acc[WardrobeSlot]].Name) : LOCTEXT("NoItem2", "Sem acessório");
 			})
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-				[
-					SNew(STextBlock).Text(Stats.DisplayName).Font(RatUI::Font(18)).ColorAndOpacity(FSlateColor(FLinearColor::White))
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
-				[
-					SNew(STextBlock).Text(Stats.Description).Font(RatUI::Font(12, false)).ColorAndOpacity(FSlateColor(RatUI::Cream))
-					.AutoWrapText(true).Justification(ETextJustify::Center)
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
-				[
-					SNew(STextBlock)
-					.Text(FText::Format(LOCTEXT("WeaponStats", "Dano {0} × {1}  •  Pente {2}"), FText::AsNumber(FMath::RoundToInt(Stats.Damage)), FText::AsNumber(Stats.ShotsPerTrigger), FText::AsNumber(Stats.MagazineSize)))
-					.Font(RatUI::Font(11, false)).ColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.85f, 0.7f)))
-				]
-			]
 		];
-	};
-
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(0)]
-		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(1)]
-		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(2)]
-		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(3)];
 }
 
 TSharedRef<SWidget> SRatMainMenu::BuildSetup()
 {
-	TWeakObjectPtr<ARatMenuPlayerController> W = Owner;
-	return SNew(SVerticalBox)
-		// Mapa
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeLabel(LOCTEXT("MapLabel", "MAPA"), 16, RatUI::Cheese)
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			SNew(SBox).WidthOverride(300.f).Padding(FMargin(0.f, 4.f, 0.f, 14.f))
-			[
-				SNew(SButton)
-				.ButtonColorAndOpacity(RatUI::Selected)
-				.HAlign(HAlign_Center)
-				.ContentPadding(FMargin(12.f, 8.f))
-				.OnClicked_Lambda([]() { RatSfx::PlayCue(nullptr, ERatSfx::UiClick); return FReply::Handled(); }) // único mapa: já selecionado
-				[
-					SNew(STextBlock).Text(LOCTEXT("Kitchen", "Cozinha (selecionado)")).Font(RatUI::Font(20)).ColorAndOpacity(FSlateColor(FLinearColor::White))
-				]
-			]
-		]
-		// Bots
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeLabel(LOCTEXT("BotsLabel", "BOTS"), 16, RatUI::Cheese)
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f)
+	auto Small = [this](const FText& Glyph, TFunction<void()> Fn)
+	{
+		return ImageButton(TEXT("T_M_PlankSmall"), FVector2D(92.f, 72.f), RatMenu::Label(Glyph, 36, RatMenu::Yellow, 3.f), Fn);
+	};
+
+	// Bots (host) ou endereço do host (entrar na LAN)
+	TSharedRef<SWidget> Options = SNew(SWidgetSwitcher)
+		.WidgetIndex_Lambda([this]() { return bJoinMode ? 1 : 0; })
+		+ SWidgetSwitcher::Slot()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 18.f, 0.f)
 			[
-				RatUI::MakeButton(LOCTEXT("Minus", "-"), FOnClicked::CreateLambda([this]() { NumBots = FMath::Max(0, NumBots - 1); return FReply::Handled(); }), FSlateColor(RatUI::Button), 70.f, 24)
+				RatMenu::Label(LOCTEXT("BotsLbl", "BOTS"), 30)
 			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16.f, 0.f)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
-				SNew(SBox).WidthOverride(60.f)
+				Small(LOCTEXT("Minus", "-"), [this]() { NumBots = FMath::Max(0, NumBots - 1); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(90.f)
 				[
-					SNew(STextBlock).Font(RatUI::Font(30)).ColorAndOpacity(FSlateColor(FLinearColor::White)).Justification(ETextJustify::Center)
-					.Text_Lambda([this]() { return FText::AsNumber(NumBots); })
+					RatMenu::Label(TAttribute<FText>::CreateLambda([this]() { return FText::AsNumber(NumBots); }), 44, RatMenu::Yellow, 3.f)
 				]
 			]
-			+ SHorizontalBox::Slot().AutoWidth()
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
-				RatUI::MakeButton(LOCTEXT("Plus", "+"), FOnClicked::CreateLambda([this]() { NumBots = FMath::Min(MaxBots, NumBots + 1); return FReply::Handled(); }), FSlateColor(RatUI::Button), 70.f, 24)
+				Small(LOCTEXT("Plus", "+"), [this]() { NumBots = FMath::Min(MaxBots, NumBots + 1); })
 			]
 		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 14.f)
+		+ SWidgetSwitcher::Slot()
 		[
-			SNew(STextBlock).Font(RatUI::Font(12, false)).ColorAndOpacity(FSlateColor(RatUI::Cream))
-			.Text(FText::Format(LOCTEXT("BotsHint", "Máximo inicial: {0} bots (limite de desempenho testado). Você não conta como bot."), FText::AsNumber(MaxBots)))
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 18.f, 0.f)
+			[
+				RatMenu::Label(LOCTEXT("HostLbl", "HOST"), 30)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(340.f)
+				[
+					SAssignNew(AddressBox, SEditableTextBox)
+					.Text(FText::FromString(TEXT("127.0.0.1")))
+					.Font(RatMenu::Font(24, 0.f, "Bold"))
+					.ToolTipText(LOCTEXT("JoinHint", "Mesma máquina: 127.0.0.1. Outra máquina na LAN: o IP dela (porta UDP 7777 liberada no firewall)."))
+				]
+			]
+		];
+
+	return SNew(SOverlay)
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(36.f, 24.f, 0.f, 0.f)
+		[
+			SNew(SBox).WidthOverride(400.f).HeightOverride(132.f)
+			[
+				SNew(SImage).Image(Brush(TEXT("T_Logo_Ratazana")))
+			]
 		]
-		// Personagem (as armas trocam na partida: 1, 2 ou rodinha do mouse)
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 34.f, 0.f, 0.f)
 		[
-			RatUI::MakeLabel(LOCTEXT("CharLabel", "PERSONAGEM"), 16, RatUI::Cheese)
+			SNew(SBox).WidthOverride(700.f).HeightOverride(112.f)
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()[SNew(SImage).Image(Brush(TEXT("T_M_Plank")))]
+				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[
+					RatMenu::Label(TAttribute<FText>::CreateLambda([this]()
+					{
+						return bJoinMode ? LOCTEXT("TitleJoin", "ENTRAR NA PARTIDA") : LOCTEXT("TitleSetup", "ESCOLHA SEU RATO");
+					}), 38)
+				]
+			]
 		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 6.f)
+		+ SOverlay::Slot().Padding(FMargin(60.f, 150.f, 60.f, 40.f))
 		[
-			BuildCharacterPicker()
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 14.f)
-		[
-			SNew(STextBlock).Font(RatUI::Font(12, false)).ColorAndOpacity(FSlateColor(RatUI::Cream))
-			.Text(LOCTEXT("WeaponsHint", "Armas na partida: 1 estilingue  •  2 lançador  •  rodinha do mouse alterna"))
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeButton(LOCTEXT("Go", "Começar partida"), FOnClicked::CreateLambda([this, W]()
-			{
-				if (W.IsValid()) { W->StartMatch(NumBots, Weapon, CharacterIdx); }
-				return FReply::Handled();
-			}), FSlateColor(FLinearColor(0.85f, 0.55f, 0.05f)), 420.f, 26)
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeButton(LOCTEXT("Back", "Voltar"), FOnClicked::CreateLambda([this]() { Page = 0; return FReply::Handled(); }), FSlateColor(RatUI::Button), 260.f, 18)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				BuildShowcase()
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+				[
+					BuildWardrobe()
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 22.f, 0.f, 0.f)
+				[
+					Options
+				]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 26.f, 0.f, 0.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 30.f, 0.f)
+					[
+						ImageButton(TEXT("T_M_Plank"), FVector2D(300.f, 64.f), RatMenu::Label(LOCTEXT("BackBtn", "VOLTAR"), 24),
+							[this]() { GoTo(Home); })
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						ImageButton(TEXT("T_M_CheesePlate"), FVector2D(400.f, 179.f),
+							RatMenu::Label(TAttribute<FText>::CreateLambda([this]()
+							{
+								return bJoinMode ? LOCTEXT("ConnectBtn", "CONECTAR!") : LOCTEXT("StartBtn", "COMEÇAR!");
+							}), 40, RatMenu::Cream, 4.f),
+							[this]() { bLaunched = false; TipIndex = FMath::RandRange(0, RatMenu::Tips().Num() - 1); GoTo(Loading); })
+					]
+				]
+			]
 		];
 }
 
-TSharedRef<SWidget> SRatMainMenu::BuildJoin()
+// ---------------------------------------------------------------------------- carregando
+
+TSharedRef<SWidget> SRatMainMenu::BuildLoading()
 {
-	TWeakObjectPtr<ARatMenuPlayerController> W = Owner;
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+	return SNew(SOverlay)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(0.f, 0.f, 0.f, 160.f)
 		[
-			RatUI::MakeLabel(LOCTEXT("HostIP", "ENDEREÇO DO HOST"), 16, RatUI::Cheese)
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f)
-		[
-			SNew(SBox).WidthOverride(420.f)
+			SNew(SBox).WidthOverride(1000.f).HeightOverride(330.f)
 			[
-				SAssignNew(AddressBox, SEditableTextBox)
-				.Text(FText::FromString(TEXT("127.0.0.1")))
-				.Font(RatUI::Font(22, false))
+				SNew(SImage).Image(Brush(TEXT("T_Logo_Ratazana")))
 			]
 		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 12.f)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 0.f, 90.f)
 		[
-			SNew(STextBlock).Font(RatUI::Font(12, false)).ColorAndOpacity(FSlateColor(RatUI::Cream)).AutoWrapText(true)
-			.Text(LOCTEXT("JoinHint", "O host precisa ter iniciado uma partida. Mesma máquina: 127.0.0.1. Outra máquina na LAN: IP dela (porta UDP 7777 liberada no firewall)."))
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeLabel(LOCTEXT("CharLabel2", "PERSONAGEM"), 16, RatUI::Cheese)
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 18.f)
-		[
-			BuildCharacterPicker()
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeButton(LOCTEXT("Connect", "Conectar"), FOnClicked::CreateLambda([this, W]()
-			{
-				if (W.IsValid()) { W->JoinMatch(AddressBox.IsValid() ? AddressBox->GetText().ToString() : FString(), Weapon, CharacterIdx); }
-				return FReply::Handled();
-			}), FSlateColor(FLinearColor(0.85f, 0.55f, 0.05f)))
-		]
-		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeButton(LOCTEXT("Back2", "Voltar"), FOnClicked::CreateLambda([this]() { Page = 0; return FReply::Handled(); }), FSlateColor(RatUI::Button), 260.f, 18)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 18.f, 0.f)
+				[
+					SNew(SBox).WidthOverride(72.f).HeightOverride(72.f)
+					.RenderTransformPivot(FVector2D(0.5f, 0.5f))
+					.RenderTransform_Lambda([this]()
+					{
+						return TOptional<FSlateRenderTransform>(FSlateRenderTransform(FQuat2f(static_cast<float>(Time) * 4.f)));
+					})
+					[
+						SNew(SImage).Image(Brush(TEXT("T_UI_Cheese")))
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					RatMenu::Label(TAttribute<FText>::CreateLambda([this]()
+					{
+						return bJoinMode ? LOCTEXT("Connecting", "CONECTANDO À COZINHA...") : LOCTEXT("LoadingKitchen", "PREPARANDO A COZINHA...");
+					}), 34)
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 26.f, 0.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(1000.f).HeightOverride(224.f)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()[SNew(SImage).Image(Brush(TEXT("T_M_PlateInset")))]
+					+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin(120.f, 0.f))
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+						[
+							RatMenu::Label(LOCTEXT("TipHeader", "DICA"), 22, RatMenu::Yellow)
+						]
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
+						[
+							SNew(STextBlock).Font(RatMenu::Font(24, 2.f, "Bold")).ColorAndOpacity(FSlateColor(RatMenu::Cream))
+							.Justification(ETextJustify::Center).AutoWrapText(true)
+							.Text_Lambda([this]() { return RatMenu::Tips()[TipIndex]; })
+						]
+					]
+				]
+			]
 		];
 }
 

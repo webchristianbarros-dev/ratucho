@@ -393,6 +393,19 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		}
 		return;
 	}
+	if (AutoMoveMode == 13)
+	{
+		// Fundo do menu: câmera alta olhando a cozinha, rato escondido.
+		if (HasAuthority() && !bAutoPlaced)
+		{
+			bAutoPlaced = true;
+			Rat->SetActorLocation(FVector(-1700.f, -1500.f, 80.f), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		Rat->SetActorHiddenInGame(true);
+		if (Rat->CameraBoom) { Rat->CameraBoom->TargetArmLength = 900.f; Rat->CameraBoom->bDoCollisionTest = false; }
+		SetControlRotation(FRotator(-14.f, 38.f, 0.f));
+		return;
+	}
 	if (AutoMoveMode == 12)
 	{
 		// Vitrine do movimento: de lado, perto; ciclo parado (1,5 s) -> andando (3 s) -> correndo (3 s).

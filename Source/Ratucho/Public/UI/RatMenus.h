@@ -1,12 +1,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Styling/SlateBrush.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ARatPlayerController;
 class ARatMenuPlayerController;
 class SEditableTextBox;
+class SButton;
+class UTexture2D;
 
 /** Menu dentro da partida: pausa (Esc) ou botões da tela de resultado. */
 class RATUCHO_API SRatInGameMenu : public SCompoundWidget
@@ -24,31 +28,67 @@ private:
 	TWeakObjectPtr<ARatPlayerController> Owner;
 };
 
-/** Menu principal: Iniciar → mapa, bots, arma → começar. Também entrar em partida LAN e gráficos. */
+/**
+ * Menu principal da RATAZANA, montado com as peças do kit de menu (T_M_*):
+ * abertura com o logo → início (tábuas de madeira) → escolha do rato e do guarda-roupa → carregando.
+ */
 class RATUCHO_API SRatMainMenu : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SRatMainMenu) {}
+	SLATE_BEGIN_ARGS(SRatMainMenu) : _StartPage(0), _StartChar(0), _StartAcc(-1, -1, -1) {}
 		SLATE_ARGUMENT(TWeakObjectPtr<ARatMenuPlayerController>, Owner)
 		SLATE_ARGUMENT(int32, MaxBots)
 		SLATE_ARGUMENT(int32, DefaultBots)
+		SLATE_ARGUMENT(int32, StartPage)
+		SLATE_ARGUMENT(int32, StartChar)
+		/** Acessórios iniciais (cabeça, olhos, pescoço); -1 = nenhum. */
+		SLATE_ARGUMENT(FIntVector, StartAcc)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
 	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	enum EPage : int32 { Intro = 0, Home = 1, Setup = 2, Loading = 3 };
 
 private:
+	TSharedRef<SWidget> BuildIntro();
 	TSharedRef<SWidget> BuildHome();
 	TSharedRef<SWidget> BuildSetup();
-	TSharedRef<SWidget> BuildJoin();
-	TSharedRef<SWidget> BuildWeaponPicker();
+	TSharedRef<SWidget> BuildLoading();
+	TSharedRef<SWidget> BuildShowcase();
+	TSharedRef<SWidget> BuildWardrobe();
+	TSharedRef<SWidget> BuildSlotGrid(int32 Slot);
+
+	/** Botão feito de uma textura do kit: cresce no hover, encolhe no clique. */
+	TSharedRef<SWidget> ImageButton(const FString& Tex, const FVector2D& Size, const TSharedRef<SWidget>& Content, TFunction<void()> OnClick, TAttribute<bool> Selected = false);
+
+	/** Pincel de uma textura de /Game/Ratucho/UI/Textures (carregada uma vez e mantida viva). */
+	const FSlateBrush* Brush(const FString& Name);
+	FString RatAsset() const;
+	void GoTo(int32 NewPage);
+	void Launch();
 
 	TWeakObjectPtr<ARatMenuPlayerController> Owner;
 	TSharedPtr<SEditableTextBox> AddressBox;
-	int32 Page = 0;
+	TMap<FString, TSharedPtr<FSlateBrush>> Brushes;
+	TArray<TStrongObjectPtr<UTexture2D>> Textures;
+	TSharedPtr<FSlateBrush> TileBrush;
+	TSharedPtr<FSlateBrush> TileSelBrush;
+	FSlateBrush NoBrush;
+
+	int32 Page = Intro;
+	double Time = 0.0;
+	double PageTime = 0.0;
+	bool bJoinMode = false;
+	bool bLaunched = false;
+	int32 TipIndex = 0;
 	int32 MaxBots = 7;
 	int32 NumBots = 5;
 	int32 Weapon = 0;
 	int32 CharacterIdx = 0;
-	TSharedRef<SWidget> BuildCharacterPicker();
+	int32 WardrobeSlot = 0;
+	int32 Acc[3] = { -1, -1, -1 };
 };

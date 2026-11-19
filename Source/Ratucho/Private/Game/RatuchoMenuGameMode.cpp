@@ -39,7 +39,23 @@ void ARatMenuPlayerController::BeginPlay()
 		}
 	}
 	const ARatuchoGameMode* Defaults = GetDefault<ARatuchoGameMode>();
-	Menu = SNew(SRatMainMenu).Owner(this).MaxBots(Defaults->MaxBots).DefaultBots(Defaults->DefaultBots);
+	// Testes: -RatMenuPage=N abre direto numa página; -RatMenuChar=N e -RatMenuAcc=H,E,P pré-selecionam rato e roupas.
+	int32 StartPage = 0, StartChar = 0;
+	FParse::Value(FCommandLine::Get(), TEXT("RatMenuPage="), StartPage);
+	FParse::Value(FCommandLine::Get(), TEXT("RatMenuChar="), StartChar);
+	FIntVector StartAcc(-1, -1, -1);
+	FString AccStr;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RatMenuAcc="), AccStr, false))
+	{
+		TArray<FString> Parts;
+		AccStr.ParseIntoArray(Parts, TEXT(","));
+		for (int32 i = 0; i < FMath::Min(3, Parts.Num()); ++i)
+		{
+			StartAcc[i] = FCString::Atoi(*Parts[i]);
+		}
+	}
+	Menu = SNew(SRatMainMenu).Owner(this).MaxBots(Defaults->MaxBots).DefaultBots(Defaults->DefaultBots)
+		.StartPage(StartPage).StartChar(StartChar).StartAcc(StartAcc);
 	Container = SNew(SWeakWidget).PossiblyNullContent(Menu);
 	GEngine->GameViewport->AddViewportWidgetContent(Container.ToSharedRef(), 10);
 
@@ -71,21 +87,21 @@ void ARatMenuPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void ARatMenuPlayerController::StartMatch(int32 NumBots, int32 Weapon, int32 CharacterIndex)
+void ARatMenuPlayerController::StartMatch(int32 NumBots, int32 Weapon, int32 CharacterIndex, int32 Head, int32 Eyes, int32 Neck)
 {
-	const FString Options = FString::Printf(TEXT("listen?Bots=%d?Weapon=%d?Char=%d"), NumBots, Weapon, CharacterIndex);
+	const FString Options = FString::Printf(TEXT("listen?Bots=%d?Weapon=%d?Char=%d?Head=%d?Eyes=%d?Neck=%d"), NumBots, Weapon, CharacterIndex, Head, Eyes, Neck);
 	UE_LOG(LogRatucho, Display, TEXT("Iniciando partida: %s %s"), RatuchoDefaults::KitchenMap, *Options);
 	UGameplayStatics::OpenLevel(this, FName(RatuchoDefaults::KitchenMap), true, Options);
 }
 
-void ARatMenuPlayerController::JoinMatch(const FString& Address, int32 Weapon, int32 CharacterIndex)
+void ARatMenuPlayerController::JoinMatch(const FString& Address, int32 Weapon, int32 CharacterIndex, int32 Head, int32 Eyes, int32 Neck)
 {
 	FString Addr = Address.TrimStartAndEnd();
 	if (Addr.IsEmpty())
 	{
 		Addr = TEXT("127.0.0.1");
 	}
-	const FString URL = FString::Printf(TEXT("%s?Weapon=%d?Char=%d"), *Addr, Weapon, CharacterIndex);
+	const FString URL = FString::Printf(TEXT("%s?Weapon=%d?Char=%d?Head=%d?Eyes=%d?Neck=%d"), *Addr, Weapon, CharacterIndex, Head, Eyes, Neck);
 	UE_LOG(LogRatucho, Display, TEXT("Conectando em %s"), *URL);
 	ClientTravel(URL, TRAVEL_Absolute);
 }
