@@ -78,90 +78,7 @@ namespace RatUI
 // SRatInGameMenu
 // ============================================================================
 
-void SRatInGameMenu::Construct(const FArguments& InArgs)
-{
-	Owner = InArgs._Owner;
-	const bool bEnd = InArgs._bEndScreen;
-	TWeakObjectPtr<ARatPlayerController> WeakOwner = Owner;
-
-	TSharedRef<SVerticalBox> Buttons = SNew(SVerticalBox);
-
-	if (bEnd)
-	{
-		const bool bHost = WeakOwner.IsValid() && WeakOwner->CanRestart();
-		if (bHost)
-		{
-			Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center)
-			[
-				RatUI::MakeButton(LOCTEXT("PlayAgain", "Jogar novamente"), FOnClicked::CreateLambda([WeakOwner]()
-				{
-					if (WeakOwner.IsValid()) { WeakOwner->RequestRestart(); }
-					return FReply::Handled();
-				}), FSlateColor(FLinearColor(0.85f, 0.55f, 0.05f)))
-			];
-		}
-		else
-		{
-			Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 8.f)
-			[
-				RatUI::MakeLabel(LOCTEXT("WaitHost", "Aguardando o host iniciar uma nova rodada..."), 18, RatUI::Cream, false)
-			];
-		}
-	}
-	else
-	{
-		Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeLabel(LOCTEXT("Paused", "MENU"), 40, RatUI::Cheese)
-		];
-		Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 12.f)
-		[
-			RatUI::MakeLabel(LOCTEXT("NoPause", "A partida continua rodando (multiplayer)."), 16, RatUI::Cream, false)
-		];
-		Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeButton(LOCTEXT("Resume", "Continuar"), FOnClicked::CreateLambda([WeakOwner]()
-			{
-				if (WeakOwner.IsValid()) { WeakOwner->ClosePauseMenu(); }
-				return FReply::Handled();
-			}), FSlateColor(FLinearColor(0.85f, 0.55f, 0.05f)))
-		];
-	}
-
-	Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center)
-	[
-		RatUI::MakeButton(LOCTEXT("BackToMenu", "Voltar ao menu"), FOnClicked::CreateLambda([WeakOwner]()
-		{
-			if (WeakOwner.IsValid()) { WeakOwner->ReturnToMainMenu(); }
-			return FReply::Handled();
-		}))
-	];
-	if (!bEnd)
-	{
-		Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center)
-		[
-			RatUI::MakeButton(LOCTEXT("Quit", "Sair do jogo"), FOnClicked::CreateLambda([WeakOwner]()
-			{
-				if (WeakOwner.IsValid()) { WeakOwner->QuitGame(); }
-				return FReply::Handled();
-			}), FSlateColor(FLinearColor(0.45f, 0.12f, 0.1f)))
-		];
-	}
-
-	ChildSlot
-	.HAlign(HAlign_Center)
-	.VAlign(bEnd ? VAlign_Bottom : VAlign_Center)
-	.Padding(FMargin(0.f, 0.f, 0.f, bEnd ? 60.f : 0.f))
-	[
-		SNew(SBorder)
-		.BorderImage(RatUI::White())
-		.BorderBackgroundColor(FLinearColor(0.08f, 0.05f, 0.03f, bEnd ? 0.0f : 0.88f))
-		.Padding(FMargin(40.f, 28.f))
-		[
-			Buttons
-		]
-	];
-}
+// (SRatInGameMenu::Construct fica no fim do arquivo, com as peças do kit)
 
 // ============================================================================
 // SRatMainMenu — RATAZANA
@@ -917,4 +834,158 @@ TSharedRef<SWidget> SRatMainMenu::BuildLoading()
 		];
 }
 
+// ============================================================================
+// SRatInGameMenu — pausa e fim de rodada com as tábuas do kit
+// ============================================================================
+
+const FSlateBrush* SRatInGameMenu::Brush(const FString& Name)
+{
+	if (const TSharedPtr<FSlateBrush>* Found = Brushes.Find(Name))
+	{
+		return Found->Get();
+	}
+	TSharedPtr<FSlateBrush> B = MakeShared<FSlateBrush>();
+	if (UTexture2D* T = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Ratucho/UI/Textures/%s.%s"), *Name, *Name)))
+	{
+		Textures.Add(TStrongObjectPtr<UTexture2D>(T));
+		B->SetResourceObject(T);
+		B->ImageSize = FVector2D(T->GetSizeX(), T->GetSizeY());
+	}
+	else
+	{
+		B->DrawAs = ESlateBrushDrawType::NoDrawType;
+	}
+	Brushes.Add(Name, B);
+	return B.Get();
+}
+
+TSharedRef<SWidget> SRatInGameMenu::Plank(const FString& Tex, const FVector2D& Size, const FText& Label, int32 FontSize, TFunction<void()> OnClick)
+{
+	TSharedRef<TWeakPtr<SButton>> Weak = MakeShared<TWeakPtr<SButton>>();
+	TSharedPtr<SButton> Btn;
+	TSharedRef<SWidget> Root = SNew(SBox).WidthOverride(Size.X).HeightOverride(Size.Y)
+	[
+		SAssignNew(Btn, SButton)
+		.ButtonStyle(&RatMenu::NoStyle())
+		.ContentPadding(FMargin(0.f))
+		.OnClicked_Lambda([OnClick]()
+		{
+			RatSfx::PlayCue(nullptr, ERatSfx::UiClick);
+			if (OnClick) { OnClick(); }
+			return FReply::Handled();
+		})
+		[
+			SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				SNew(SImage).Image(Brush(Tex))
+				.ColorAndOpacity_Lambda([Weak]()
+				{
+					const TSharedPtr<SButton> B = Weak->Pin();
+					return FSlateColor(B.IsValid() && B->IsHovered() ? FLinearColor(1.12f, 1.08f, 1.f) : FLinearColor(0.93f, 0.9f, 0.88f));
+				})
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				RatMenu::Label(Label, FontSize, RatMenu::Cream, FontSize > 36 ? 4.f : 2.f)
+			]
+		]
+	];
+	*Weak = Btn;
+	Btn->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+	Btn->SetRenderTransform(TAttribute<TOptional<FSlateRenderTransform>>::CreateLambda([Weak]()
+	{
+		float S = 1.f;
+		if (const TSharedPtr<SButton> B = Weak->Pin())
+		{
+			S = B->IsPressed() ? 0.95f : (B->IsHovered() ? 1.06f : 1.f);
+		}
+		return TOptional<FSlateRenderTransform>(FSlateRenderTransform(S));
+	}));
+	return Root;
+}
+
+void SRatInGameMenu::Construct(const FArguments& InArgs)
+{
+	Owner = InArgs._Owner;
+	const bool bEnd = InArgs._bEndScreen;
+	TWeakObjectPtr<ARatPlayerController> W = Owner;
+	const FVector2D PlankSize(460.f, 74.f);
+
+	TSharedRef<SVerticalBox> Buttons = SNew(SVerticalBox);
+	if (bEnd)
+	{
+		// fim de rodada: botões embaixo, a comemoração e o ranking ficam livres no meio da tela
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		if (W.IsValid() && W->CanRestart())
+		{
+			Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 24.f, 0.f)
+			[
+				Plank(TEXT("T_M_CheesePlate"), FVector2D(380.f, 170.f), LOCTEXT("PlayAgainK", "JOGAR DE NOVO"), 29, [W]() { if (W.IsValid()) { W->RequestRestart(); } })
+			];
+		}
+		else
+		{
+			Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 24.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(520.f).HeightOverride(116.f)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()[SNew(SImage).Image(Brush(TEXT("T_M_PlateInset")))]
+					+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+					[
+						RatMenu::Label(LOCTEXT("WaitHostK", "Esperando o host..."), 24)
+					]
+				]
+			];
+		}
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			Plank(TEXT("T_M_Plank"), FVector2D(380.f, 62.f), LOCTEXT("BackMenuK", "VOLTAR AO MENU"), 24, [W]() { if (W.IsValid()) { W->ReturnToMainMenu(); } })
+		];
+		Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center)[Row];
+		ChildSlot.HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 0.f, 36.f))[Buttons];
+		return;
+	}
+
+	// pausa: quadro de madeira com as tábuas (a partida continua rodando no multiplayer)
+	Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		RatMenu::Label(LOCTEXT("PauseK", "PAUSA"), 46, RatMenu::Yellow, 3.f)
+	];
+	Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 14.f)
+	[
+		SNew(STextBlock).Text(LOCTEXT("NoPauseK", "A partida continua rodando para os outros ratos."))
+		.Font(RatMenu::Font(16, 1.f, "Bold")).ColorAndOpacity(FSlateColor(RatMenu::Cream))
+	];
+	Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 5.f)
+	[
+		Plank(TEXT("T_M_Plank"), PlankSize, LOCTEXT("ResumeK", "CONTINUAR"), 26, [W]() { if (W.IsValid()) { W->ClosePauseMenu(); } })
+	];
+	Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 5.f)
+	[
+		Plank(TEXT("T_M_Plank"), PlankSize, LOCTEXT("BackMenuP", "VOLTAR AO MENU"), 26, [W]() { if (W.IsValid()) { W->ReturnToMainMenu(); } })
+	];
+	Buttons->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 5.f)
+	[
+		Plank(TEXT("T_M_Plank"), PlankSize, LOCTEXT("QuitK", "SAIR DO JOGO"), 26, [W]() { if (W.IsValid()) { W->QuitGame(); } })
+	];
+	ChildSlot
+	[
+		SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SImage).Image(FCoreStyle::Get().GetBrush("GenericWhiteBox")).ColorAndOpacity(FSlateColor(FLinearColor(0.05f, 0.03f, 0.02f, 0.55f)))
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(700.f).HeightOverride(560.f)
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()[SNew(SImage).Image(Brush(TEXT("T_M_Board")))]
+				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[Buttons]
+			]
+		]
+	];
+}
 #undef LOCTEXT_NAMESPACE

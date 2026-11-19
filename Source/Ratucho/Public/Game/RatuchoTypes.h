@@ -104,6 +104,8 @@ struct RATUCHO_API FRatBotProfile
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot", meta = (ClampMin = "0", ClampMax = "1")) float CautionHealth = 0.25f;
 	/** Chance de mudar de ideia aleatoriamente (0–1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot", meta = (ClampMin = "0", ClampMax = "1")) float Unpredictability = 0.1f;
+	/** Chance de pegar um veículo livre próximo quando o destino está longe. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot", meta = (ClampMin = "0", ClampMax = "1")) float VehicleLove = 0.6f;
 	/** Erro de mira base (graus). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot", meta = (ClampMin = "0")) float AimErrorDegrees = 3.5f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot") FLinearColor Color = FLinearColor::Gray;

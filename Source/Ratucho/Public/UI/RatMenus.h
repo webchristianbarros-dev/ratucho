@@ -25,7 +25,11 @@ public:
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 
 private:
+	const FSlateBrush* Brush(const FString& Name);
+	TSharedRef<SWidget> Plank(const FString& Tex, const FVector2D& Size, const FText& Label, int32 FontSize, TFunction<void()> OnClick);
 	TWeakObjectPtr<ARatPlayerController> Owner;
+	TMap<FString, TSharedPtr<FSlateBrush>> Brushes;
+	TArray<TStrongObjectPtr<UTexture2D>> Textures;
 };
 
 /**

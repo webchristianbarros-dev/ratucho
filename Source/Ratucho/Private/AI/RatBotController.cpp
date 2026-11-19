@@ -1,6 +1,8 @@
 #include "AI/RatBotController.h"
 
 #include "AI/RatCat.h"
+#include "Gameplay/RatVehicle.h"
+#include "NavigationPath.h"
 #include "Characters/RatCharacter.h"
 #include "Characters/RatMovementComponent.h"
 #include "Combat/RatWeaponComponent.h"
@@ -404,6 +406,54 @@ void ARatBotController::ExecuteGoal(ARatCharacter* Target)
 void ARatBotController::MoveTowards(const FVector& Dest, float Acceptance)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
+	ARatCharacter* Self = GetRat();
+	// Dirigindo: o veículo vai até o destino (e sai perto dele ou se ficar preso)
+	if (Self && Self->GetDrivenVehicle())
+	{
+		DriveTowards(Self->GetDrivenVehicle(), Dest, Acceptance);
+		return;
+	}
+	// Longe do destino e com um veículo livre por perto: vai pegar o veículo
+	if (Self && Now >= NextVehicleCheck)
+	{
+		NextVehicleCheck = Now + 1.0;
+		WantedVehicle.Reset();
+		const float DistDest = FVector::Dist2D(Self->GetActorLocation(), Dest);
+		if (DistDest > 2200.f && Now - LastVehicleExit > 8.0 && FMath::FRand() < Profile.VehicleLove)
+		{
+			float Best = 1100.f;
+			for (ARatVehicle* V : TActorRange<ARatVehicle>(GetWorld()))
+			{
+				const float D = FVector::Dist2D(V->GetActorLocation(), Self->GetActorLocation());
+				if (!V->GetDriver() && !V->IsBroken() && D < Best && FVector::Dist2D(V->GetActorLocation(), Dest) < DistDest)
+				{
+					Best = D; WantedVehicle = V;
+				}
+			}
+		}
+	}
+	if (ARatVehicle* V = WantedVehicle.Get())
+	{
+		if (V->GetDriver() || V->IsBroken())
+		{
+			WantedVehicle.Reset();
+		}
+		else if (V->CanEnter(Self))
+		{
+			StopMovement();
+			V->ServerEnter(Self);
+			WantedVehicle.Reset();
+			DriveStuckSince = -1.0;
+			return;
+		}
+		else
+		{
+			MoveToLocation(V->GetActorLocation(), 60.f, true, true, true, true, nullptr, true);
+			CurrentMoveDest = V->GetActorLocation();
+			LastMoveRequest = Now;
+			return;
+		}
+	}
 	const bool bFarFromLast = FVector::DistSquared(Dest, CurrentMoveDest) > FMath::Square(150.f);
 	if (bFarFromLast || Now - LastMoveRequest > 1.5 || GetMoveStatus() == EPathFollowingStatus::Idle)
 	{
@@ -411,6 +461,72 @@ void ARatBotController::MoveTowards(const FVector& Dest, float Acceptance)
 		LastMoveRequest = Now;
 		MoveToLocation(Dest, Acceptance, true, true, true, true, nullptr, true);
 	}
+}
+
+void ARatBotController::DriveTowards(ARatVehicle* V, const FVector& Dest, float Acceptance)
+{
+	ARatCharacter* Self = GetRat();
+	const double Now = GetWorld()->GetTimeSeconds();
+	const FVector Loc = V->GetActorLocation();
+	const float Dist = FVector::Dist2D(Loc, Dest);
+	// chegou (ou vai brigar de perto): desce do veículo
+	if (Dist < FMath::Max(Acceptance, 420.f) || (Goal == ERatBotGoal::Fight && Dist < 900.f))
+	{
+		V->ServerExit(false);
+		LastVehicleExit = Now;
+		return;
+	}
+	// caminho pelo navmesh (feito para o rato, serve para o carrinho pequeno): segue o próximo ponto
+	if (Now >= NextDrivePath || DrivePath.Num() == 0)
+	{
+		NextDrivePath = Now + 0.5;
+		DrivePath.Reset();
+		if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+		{
+			if (UNavigationPath* P = Nav->FindPathToLocationSynchronously(GetWorld(), Loc, Dest, Self))
+			{
+				for (int32 i = 1; i < P->PathPoints.Num(); ++i) { DrivePath.Add(P->PathPoints[i]); }
+			}
+		}
+		if (DrivePath.Num() == 0) { DrivePath.Add(Dest); }
+	}
+	while (DrivePath.Num() > 1 && FVector::Dist2D(DrivePath[0], Loc) < 260.f)
+	{
+		DrivePath.RemoveAt(0);
+	}
+	const FVector To = (DrivePath[0] - Loc).GetSafeNormal2D();
+	const float Ang = FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(V->GetActorForwardVector(), To).Z, FVector::DotProduct(V->GetActorForwardVector(), To)));
+	float Steer = FMath::Clamp(Ang / 40.f, -1.f, 1.f);
+	float Throttle = FMath::Abs(Ang) < 70.f ? 1.f : 0.35f;
+	// preso (parede/móvel): dá ré virando ao contrário por 1 s; preso de novo: desce
+	if (FMath::Abs(V->GetSpeed()) < 60.f)
+	{
+		if (DriveStuckSince < 0.0) { DriveStuckSince = Now; }
+	}
+	else if (Now > ReverseUntil)
+	{
+		DriveStuckSince = -1.0;
+	}
+	if (DriveStuckSince >= 0.0 && Now - DriveStuckSince > 1.2 && Now > ReverseUntil)
+	{
+		if (++DriveStuckCount >= 3)
+		{
+			V->ServerExit(false);
+			LastVehicleExit = Now;
+			DriveStuckCount = 0;
+			return;
+		}
+		ReverseUntil = Now + 1.0;
+		DriveStuckSince = -1.0;
+	}
+	if (Now < ReverseUntil)
+	{
+		Throttle = -1.f;
+		Steer = -Steer;
+	}
+	V->SetDriveInput(FVector2D(Steer, Throttle));
+	V->SetDrift(FMath::Abs(Ang) > 75.f && V->GetSpeed() > 600.f);   // curva fechada em alta: derrapa
+	V->SetBoost(FMath::Abs(Ang) < 15.f && Dist > 1500.f);
 }
 
 void ARatBotController::HandleCombat(ARatCharacter* Target, float DeltaSeconds)

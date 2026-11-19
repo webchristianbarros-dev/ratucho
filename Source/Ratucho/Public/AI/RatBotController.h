@@ -76,6 +76,8 @@ private:
 	void ExecuteGoal(ARatCharacter* Target);
 	void HandleCombat(ARatCharacter* Target, float DeltaSeconds);
 	void MoveTowards(const FVector& Dest, float Acceptance = 70.f);
+	/** Dirigindo: segue o caminho do navmesh com acelerador/volante; sai perto do destino ou se ficar preso. */
+	void DriveTowards(class ARatVehicle* Vehicle, const FVector& Dest, float Acceptance);
 	FVector PickWanderPoint() const;
 	FVector PickFleePoint(const FVector& Threat) const;
 	FVector PickCarrierHidePoint() const;
@@ -95,6 +97,15 @@ private:
 	FVector WanderDest = FVector::ZeroVector;
 	double WanderUntil = 0.0;
 	double CatFleeUntil = 0.0;
+	// veículos
+	TWeakObjectPtr<class ARatVehicle> WantedVehicle;
+	double NextVehicleCheck = 0.0;
+	double LastVehicleExit = -100.0;
+	double DriveStuckSince = -1.0;
+	int32 DriveStuckCount = 0;
+	double ReverseUntil = 0.0;
+	double NextDrivePath = 0.0;
+	TArray<FVector> DrivePath;
 	FVector AimOffset = FVector::ZeroVector;
 
 	// Detecção de "preso"
