@@ -65,6 +65,11 @@ ARatHUD::ARatHUD()
 	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
 	UIFont = Roboto.Object;
 	LogoTex = Logo.Object;
+	static ConstructorHelpers::FObjectFinder<UTexture2D> I0(RatuchoDefaults::WeaponArt(ERatWeaponType::CheesePistol).IconPath);
+	static ConstructorHelpers::FObjectFinder<UTexture2D> I1(RatuchoDefaults::WeaponArt(ERatWeaponType::Rifle).IconPath);
+	static ConstructorHelpers::FObjectFinder<UTexture2D> I2(RatuchoDefaults::WeaponArt(ERatWeaponType::KetchupCannon).IconPath);
+	static ConstructorHelpers::FObjectFinder<UTexture2D> I3(RatuchoDefaults::WeaponArt(ERatWeaponType::GooGun).IconPath);
+	WeaponIcons = { I0.Object, I1.Object, I2.Object, I3.Object };
 	PortraitTex = { PPip.Object, PNeve.Object, PVovo.Object };
 }
 
@@ -620,68 +625,50 @@ void ARatHUD::DrawWeapons(ARatCharacter* Me)
 	}
 	const URatWeaponComponent* Weapon = Me->GetWeapon();
 	const FLinearColor Cream(0.98f, 0.93f, 0.82f);
-
-	// Armas (centro inferior): 1 estilingue, 2 lançador; ativa em destaque com munição
-	struct FCard { ERatWeaponType Type; const TCHAR* Name; const TCHAR* Key; FLinearColor Accent; };
-	const FCard Cards[2] = {
-		{ ERatWeaponType::Slingshot, TEXT("Estilingue"), TEXT("1"), FLinearColor(0.85f, 0.6f, 0.32f) },
-		{ ERatWeaponType::CapBlaster, TEXT("Lançador"), TEXT("2"), FLinearColor(0.45f, 0.95f, 0.3f) } };
-	const float CW = 172.f * S(), CH = 74.f * S(), Gap = 14.f * S();
-	const float X0 = Canvas->ClipX * 0.5f - CW - Gap * 0.5f;
-	const float Y0 = Canvas->ClipY - CH - 22.f * S();
+	// 4 armas (centro inferior): ícone renderizado do modelo, tecla 1–4; a ativa sobe com borda amarela e munição
+	const int32 N = RatuchoDefaults::NumWeapons;
+	const float CW = 128.f * S(), CH = 82.f * S(), Gap = 10.f * S();
+	const float X0 = Canvas->ClipX * 0.5f - (N * CW + (N - 1) * Gap) * 0.5f;
+	const float Y0 = Canvas->ClipY - CH - 26.f * S();
 	const bool bHandsBusy = Me->IsCarryingCheese();
-	for (int32 i = 0; i < 2; ++i)
+	for (int32 i = 0; i < N; ++i)
 	{
-		const FCard& Cd = Cards[i];
-		const bool bActive = Weapon->GetWeaponType() == Cd.Type;
+		const ERatWeaponType Type = static_cast<ERatWeaponType>(i);
+		const FRatWeaponArt& Art = RatuchoDefaults::WeaponArt(Type);
+		const bool bActive = Weapon->GetWeaponType() == Type;
 		const float X = X0 + i * (CW + Gap);
-		const float Lift = bActive ? 8.f * S() : 0.f;
-		const float Y = Y0 - Lift;
-		Pill(X, Y, CW, CH, bActive ? FLinearColor(0.1f, 0.08f, 0.06f, 0.8f) : FLinearColor(0.04f, 0.04f, 0.05f, 0.55f),
+		const float Y = Y0 - (bActive ? 10.f * S() : 0.f);
+		Pill(X, Y, CW, CH, bActive ? FLinearColor(0.12f, 0.09f, 0.06f, 0.85f) : FLinearColor(0.04f, 0.04f, 0.05f, 0.55f),
 			bActive ? (bHandsBusy ? FLinearColor(0.6f, 0.6f, 0.6f, 0.9f) : HudColors::Cheese) : FLinearColor(1.f, 1.f, 1.f, 0.12f));
-		// ícone da arma num quadrado arredondado (como os slots da referência)
-		const float IS = 50.f * S();
-		RoundPanel(X + 10.f * S(), Y + (CH - IS) * 0.5f, IS, IS, 12.f * S(), FLinearColor(0.2f, 0.3f, 0.4f, bActive ? 0.9f : 0.5f));
-		const FVector2D IC(X + 10.f * S() + IS * 0.5f, Y + CH * 0.5f);
-		if (Cd.Type == ERatWeaponType::Slingshot)
+		if (WeaponIcons.IsValidIndex(i) && WeaponIcons[i])
 		{
-			DrawLine(IC.X, IC.Y + 16.f * S(), IC.X, IC.Y, Cd.Accent, 5.f * S());
-			DrawLine(IC.X, IC.Y, IC.X - 11.f * S(), IC.Y - 14.f * S(), Cd.Accent, 4.5f * S());
-			DrawLine(IC.X, IC.Y, IC.X + 11.f * S(), IC.Y - 14.f * S(), Cd.Accent, 4.5f * S());
-			DrawLine(IC.X - 11.f * S(), IC.Y - 14.f * S(), IC.X + 11.f * S(), IC.Y - 14.f * S(), FLinearColor(0.95f, 0.25f, 0.2f), 2.f * S());
+			const float IW = CW - 18.f * S(), IH = IW * 0.62f;
+			Tex(WeaponIcons[i], X + 9.f * S(), Y + 2.f * S() - IH * 0.12f, IW, IW, bActive ? FLinearColor::White : FLinearColor(0.55f, 0.55f, 0.55f, 0.8f));
 		}
-		else
-		{
-			RoundPanel(IC.X - 18.f * S(), IC.Y - 8.f * S(), 34.f * S(), 12.f * S(), 5.f * S(), Cd.Accent);
-			Panel(IC.X - 12.f * S(), IC.Y + 3.f * S(), 9.f * S(), 13.f * S(), FLinearColor(0.15f, 0.3f, 0.12f));
-			Circle(FVector2D(IC.X + 18.f * S(), IC.Y - 2.f * S()), 6.f * S(), FLinearColor(1.f, 0.55f, 0.1f), 12);
-		}
-		const float TX = X + IS + 22.f * S();
-		Text(Cd.Name, TX, Y + 20.f * S(), bActive ? Cream : HudColors::Dim, 0.7f, false, true);
 		if (bActive)
 		{
 			const FString Ammo = Weapon->IsReloading() ? FString(TEXT("recarregando")) :
 				FString::Printf(TEXT("%d / %d"), Weapon->GetAmmo(), Weapon->GetStats().MagazineSize);
-			Text(Ammo, TX, Y + 48.f * S(), Weapon->GetAmmo() == 0 ? HudColors::HealthLow : HudColors::White,
-				Weapon->IsReloading() ? 0.6f : 1.05f, false, true);
+			Text(Ammo, X + CW * 0.5f, Y + CH - 14.f * S(), Weapon->GetAmmo() == 0 ? HudColors::HealthLow : HudColors::White,
+				Weapon->IsReloading() ? 0.55f : 0.85f, true, true);
 			if (Weapon->IsReloading())
 			{
-				Bar(TX, Y + CH - 14.f * S(), CW - (TX - X) - 14.f * S(), 5.f * S(), Weapon->GetReloadProgress(), HudColors::Cheese);
+				Bar(X + 12.f * S(), Y + CH - 6.f * S(), CW - 24.f * S(), 4.f * S(), Weapon->GetReloadProgress(), HudColors::Cheese);
 			}
+			Text(Art.ShortName, X + CW * 0.5f, Y - 12.f * S(), Cream, 0.62f, true, true);
 		}
-		// tecla (como Q/E/R/T da referência)
-		const FVector2D KC(X + 10.f * S() + IS * 0.5f, Y + CH + 2.f * S());
-		RoundPanel(KC.X - 11.f * S(), KC.Y - 11.f * S(), 22.f * S(), 20.f * S(), 5.f * S(), bActive ? HudColors::Cheese : FLinearColor(0.9f, 0.9f, 0.9f, 0.85f));
-		Text(Cd.Key, KC.X, KC.Y - 1.f * S(), FLinearColor(0.08f, 0.06f, 0.04f), 0.62f, true, true);
+		// tecla
+		const FVector2D KC(X + CW * 0.5f, Y + CH + 4.f * S());
+		RoundPanel(KC.X - 11.f * S(), KC.Y - 10.f * S(), 22.f * S(), 20.f * S(), 5.f * S(), bActive ? HudColors::Cheese : FLinearColor(0.9f, 0.9f, 0.9f, 0.85f));
+		Text(FString::FromInt(i + 1), KC.X, KC.Y, FLinearColor(0.08f, 0.06f, 0.04f), 0.62f, true, true);
 	}
 	if (bHandsBusy)
 	{
 		const float CX = Canvas->ClipX * 0.5f;
-		Pill(CX - 190.f * S(), Y0 - 50.f * S(), 380.f * S(), 32.f * S(), FLinearColor(0.5f, 0.33f, 0.02f, 0.85f));
-		Text(TEXT("Mãos ocupadas com o queijo  •  [G] lançar"), CX, Y0 - 34.f * S(), HudColors::White, 0.68f, true, true);
+		Pill(CX - 190.f * S(), Y0 - 64.f * S(), 380.f * S(), 32.f * S(), FLinearColor(0.5f, 0.33f, 0.02f, 0.85f));
+		Text(TEXT("Mãos ocupadas com o queijo  •  [G] lançar"), CX, Y0 - 48.f * S(), HudColors::White, 0.68f, true, true);
 	}
 }
-
 void ARatHUD::EnsureMinimapCapture()
 {
 	// Fotografa a cozinha de cima (cor base, sem luz: fica limpo e legível), sem teto e sem o que está alto.
@@ -1177,7 +1164,7 @@ void ARatHUD::DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me)
 		return;
 	}
 	const float CX = Canvas->ClipX * 0.5f;
-	const float Y = Canvas->ClipY - 186.f * S();
+	const float Y = Canvas->ClipY - 200.f * S();
 	FString Hint;
 	FLinearColor HintColor = HudColors::Cheese;
 	if (const ACheese* Cheese = GS->Cheese; Cheese && Cheese->IsFree() &&

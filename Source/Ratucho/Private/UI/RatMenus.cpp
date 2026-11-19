@@ -309,7 +309,7 @@ TSharedRef<SWidget> SRatMainMenu::BuildWeaponPicker()
 	auto WeaponButton = [this](int32 Index)
 	{
 		const FRatWeaponStats Stats = RatuchoDefaults::MakeWeaponStats(static_cast<ERatWeaponType>(Index));
-		return SNew(SBox).WidthOverride(300.f).Padding(FMargin(6.f, 4.f))
+		return SNew(SBox).WidthOverride(230.f).Padding(FMargin(5.f, 4.f))
 		[
 			SNew(SButton)
 			.ButtonColorAndOpacity_Lambda([this, Index]() { return Weapon == Index ? RatUI::Selected : RatUI::Button; })
@@ -343,7 +343,9 @@ TSharedRef<SWidget> SRatMainMenu::BuildWeaponPicker()
 
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(0)]
-		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(1)];
+		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(1)]
+		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(2)]
+		+ SHorizontalBox::Slot().AutoWidth()[WeaponButton(3)];
 }
 
 TSharedRef<SWidget> SRatMainMenu::BuildSetup()

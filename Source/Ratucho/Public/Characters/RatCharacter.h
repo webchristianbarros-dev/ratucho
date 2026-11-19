@@ -98,8 +98,10 @@ public:
 	/** Rato modelado no Blender (SK_Rat) com animação procedural. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<URatPuppetComponent> Puppet;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMeshComponent> WeaponMesh;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMesh> SlingshotMeshAsset;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TObjectPtr<UStaticMesh> BlasterMeshAsset;
+	/** Malhas das 4 armas (ordem de ERatWeaponType). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TArray<TObjectPtr<UStaticMesh>> WeaponMeshAssets;
+	/** Correção da pegada da arma atual (mão no cabo, cano para a frente). */
+	FTransform WeaponGripFix = FTransform::Identity;
 
 protected:
 	virtual void BeginPlay() override;
@@ -122,6 +124,8 @@ protected:
 	UFUNCTION(Server, Reliable) void ServerSelectWeapon(ERatWeaponType NewType);
 	void Input_Weapon1(const FInputActionValue& Value);
 	void Input_Weapon2(const FInputActionValue& Value);
+	void Input_Weapon3(const FInputActionValue& Value);
+	void Input_Weapon4(const FInputActionValue& Value);
 	void Input_WeaponNext(const FInputActionValue& Value);
 	UFUNCTION(Server, Reliable) void ServerThrowCheese();
 

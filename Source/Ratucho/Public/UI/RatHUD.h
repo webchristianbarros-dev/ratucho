@@ -77,6 +77,7 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> LogoTex;
 	UPROPERTY(Transient) TObjectPtr<UFont> UIFont;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> WeaponIcons;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> PortraitTex;
 
 	float UIScale = 1.f;

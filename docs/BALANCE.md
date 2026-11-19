@@ -38,7 +38,7 @@ Todos os valores são `UPROPERTY` editáveis e podem ser ajustados em Blueprint 
 | | Estilingue de Rolhas | Lançador de Tampinhas |
 |---|---|---|
 | Papel | preciso, média/longa distância | rajada, curta/média distância |
-| Dano | 30 por rolha (4 acertos eliminam) | 9 por tampinha × 3 por rajada (≈5 rajadas). Bots: reação 0,55 s e erro de mira ×1,4 |
+| Dano | Pistola de Queijo 16 (0,45 s, pente 10) · Rifle 48 (1,15 s, pente 4) · Canhão de Ketchup 30 + área 24 em 1,7 m (1 s, pente 3) · Pistola de Gosma 9 × 3 por rajada (0,55 s, pente 15) | Vida 120. Medido: ~10 eliminações em 50 s com 5 bots |
 | Cadência | 0,62 s | 0,5 s entre rajadas (0,075 s entre tiros) |
 | Pente / recarga | 6 / 1,6 s | 18 (6 rajadas) / 2,0 s |
 | Projétil | 3600 cm/s, gravidade 0,35 (arco visível) | 5200 cm/s, gravidade 0,08 (reto) |

@@ -22,12 +22,12 @@ class RATUCHO_API URatWeaponComponent : public UActorComponent
 public:
 	URatWeaponComponent();
 
-	/** Parâmetros de balanceamento das duas armas (editáveis no Blueprint do personagem). */
+	/** Balanceamento das 4 armas, na ordem de ERatWeaponType (editável no Blueprint do personagem). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Weapon")
-	FRatWeaponStats SlingshotStats;
+	TArray<FRatWeaponStats> WeaponStats;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Weapon")
-	FRatWeaponStats CapBlasterStats;
+	/** Stats de uma arma qualquer (HUD, bots). */
+	const FRatWeaponStats& GetStatsFor(ERatWeaponType Type) const;
 
 	/** Desvio máximo aceito entre a direção pedida e a rotação de controle (graus). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Weapon")
@@ -93,7 +93,7 @@ private:
 	FVector ComputeLocalAimDirection() const;
 
 	UPROPERTY(ReplicatedUsing = OnRep_WeaponType)
-	ERatWeaponType WeaponType = ERatWeaponType::Slingshot;
+	ERatWeaponType WeaponType = ERatWeaponType::CheesePistol;
 
 	UPROPERTY(Replicated)
 	int32 Ammo = 0;

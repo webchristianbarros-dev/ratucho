@@ -6,9 +6,11 @@
 UENUM(BlueprintType)
 enum class ERatWeaponType : uint8
 {
-	Slingshot  UMETA(DisplayName = "Estilingue de Rolhas"),
-	CapBlaster UMETA(DisplayName = "Lançador de Tampinhas"),
-	Count      UMETA(Hidden)
+	CheesePistol  UMETA(DisplayName = "Pistola de Queijo"),
+	Rifle         UMETA(DisplayName = "Rifle"),
+	KetchupCannon UMETA(DisplayName = "Canhão de Ketchup"),
+	GooGun        UMETA(DisplayName = "Pistola de Gosma"),
+	Count         UMETA(Hidden)
 };
 
 /** Personagens jogáveis (mesmo esqueleto e regras; muda só o visual). */
@@ -75,6 +77,9 @@ struct RATUCHO_API FRatWeaponStats
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "1")) float ProjectileRadius = 9.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon") FVector ProjectileScale = FVector(0.12f, 0.12f, 0.16f);
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon") FLinearColor ProjectileColor = FLinearColor(0.6f, 0.4f, 0.2f);
+	/** Dano em área no impacto (0 = sem área). Raio em cm; dano cai até 30% na borda. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0")) float SplashRadius = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0")) float SplashDamage = 0.f;
 	/** Alcance que os bots consideram "efetivo" para abrir fogo (cm). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "100")) float BotEngageRange = 2600.f;
 };
@@ -102,12 +107,28 @@ struct RATUCHO_API FRatBotProfile
 	/** Erro de mira base (graus). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot", meta = (ClampMin = "0")) float AimErrorDegrees = 3.5f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot") FLinearColor Color = FLinearColor::Gray;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot") ERatWeaponType PreferredWeapon = ERatWeaponType::Slingshot;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot") ERatWeaponType PreferredWeapon = ERatWeaponType::CheesePistol;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bot") ERatCharacterType Character = ERatCharacterType::Pip;
+};
+
+/** Aparência de cada arma (malhas próprias RATAZANA). Posições em cm no espaço da malha da arma. */
+struct FRatWeaponArt
+{
+	const TCHAR* MeshPath;
+	const TCHAR* ProjectilePath;
+	const TCHAR* IconPath;
+	const TCHAR* ShortName;
+	FVector Grip;        // onde a mão segura
+	FVector Muzzle;      // por onde sai o tiro
+	float Yaw;           // gira a arma para o cano apontar para a frente do personagem
+	float ProjectileScale;
+	FLinearColor Trail;
 };
 
 namespace RatuchoDefaults
 {
+	RATUCHO_API const FRatWeaponArt& WeaponArt(ERatWeaponType Type);
+	inline constexpr int32 NumWeapons = static_cast<int32>(ERatWeaponType::Count);
 	RATUCHO_API FRatWeaponStats MakeWeaponStats(ERatWeaponType Type);
 	RATUCHO_API TArray<FRatBotProfile> MakeBotRoster();
 	RATUCHO_API TArray<FLinearColor> MakePlayerColors();

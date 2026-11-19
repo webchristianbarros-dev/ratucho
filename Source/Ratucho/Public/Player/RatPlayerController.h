@@ -28,6 +28,8 @@ struct FRatInputActions
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Pause = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Weapon1 = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Weapon2 = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Weapon3 = nullptr;
+	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> Weapon4 = nullptr;
 	UPROPERTY(BlueprintReadOnly, Category = "Input") TObjectPtr<UInputAction> WeaponNext = nullptr;
 };
 

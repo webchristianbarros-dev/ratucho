@@ -105,11 +105,13 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 	WeaponMesh->SetupAttachment(Puppet);
 	WeaponMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	WeaponMesh->SetCanEverAffectNavigation(false);
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sling(TEXT("/Game/Ratucho/Assets/Weapons/SM_Slingshot.SM_Slingshot"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Blaster(TEXT("/Game/Ratucho/Assets/Weapons/SM_Blaster.SM_Blaster"));
-	SlingshotMeshAsset = Sling.Object;
-	BlasterMeshAsset = Blaster.Object;
-	WeaponMesh->SetStaticMesh(SlingshotMeshAsset);
+	// RATAZANA: as 4 armas próprias (ordem de ERatWeaponType)
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> W0(RatuchoDefaults::WeaponArt(ERatWeaponType::CheesePistol).MeshPath);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> W1(RatuchoDefaults::WeaponArt(ERatWeaponType::Rifle).MeshPath);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> W2(RatuchoDefaults::WeaponArt(ERatWeaponType::KetchupCannon).MeshPath);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> W3(RatuchoDefaults::WeaponArt(ERatWeaponType::GooGun).MeshPath);
+	WeaponMeshAssets = { W0.Object, W1.Object, W2.Object, W3.Object };
+	WeaponMesh->SetStaticMesh(W0.Object);
 
 	GetMesh()->SetVisibility(false);
 }
@@ -127,7 +129,7 @@ void ARatCharacter::BeginPlay()
 	Super::BeginPlay();
 	Health = MaxHealth;
 	ApplyColors();
-	UpdateWeaponVisual(Weapon ? Weapon->GetWeaponType() : ERatWeaponType::Slingshot);
+	UpdateWeaponVisual(Weapon ? Weapon->GetWeaponType() : ERatWeaponType::CheesePistol);
 }
 
 void ARatCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -360,13 +362,19 @@ void ARatCharacter::ServerSelectWeapon_Implementation(ERatWeaponType NewType)
 	}
 }
 
-void ARatCharacter::Input_Weapon1(const FInputActionValue&) { ServerSelectWeapon(ERatWeaponType::Slingshot); }
-void ARatCharacter::Input_Weapon2(const FInputActionValue&) { ServerSelectWeapon(ERatWeaponType::CapBlaster); }
-void ARatCharacter::Input_WeaponNext(const FInputActionValue&)
+void ARatCharacter::Input_Weapon1(const FInputActionValue&) { ServerSelectWeapon(ERatWeaponType::CheesePistol); }
+void ARatCharacter::Input_Weapon2(const FInputActionValue&) { ServerSelectWeapon(ERatWeaponType::Rifle); }
+void ARatCharacter::Input_Weapon3(const FInputActionValue&) { ServerSelectWeapon(ERatWeaponType::KetchupCannon); }
+void ARatCharacter::Input_Weapon4(const FInputActionValue&) { ServerSelectWeapon(ERatWeaponType::GooGun); }
+void ARatCharacter::Input_WeaponNext(const FInputActionValue& Value)
 {
 	if (Weapon)
 	{
-		ServerSelectWeapon(Weapon->GetWeaponType() == ERatWeaponType::Slingshot ? ERatWeaponType::CapBlaster : ERatWeaponType::Slingshot);
+		// rodinha para cima = próxima, para baixo = anterior
+		const float Dir = Value.Get<float>() < 0.f ? -1.f : 1.f;
+		const int32 N = RatuchoDefaults::NumWeapons;
+		const int32 Cur = static_cast<int32>(Weapon->GetWeaponType());
+		ServerSelectWeapon(static_cast<ERatWeaponType>((Cur + (Dir > 0.f ? 1 : N - 1)) % N));
 	}
 }
 
@@ -399,8 +407,15 @@ void ARatCharacter::UpdateWeaponVisual(ERatWeaponType WeaponType)
 	{
 		return;
 	}
-	// Lançador verde de brinquedo (como na referência) ou estilingue de madeira.
-	WeaponMesh->SetStaticMesh(WeaponType == ERatWeaponType::CapBlaster ? BlasterMeshAsset : SlingshotMeshAsset);
+	const int32 I = static_cast<int32>(WeaponType);
+	if (WeaponMeshAssets.IsValidIndex(I) && WeaponMeshAssets[I])
+	{
+		WeaponMesh->SetStaticMesh(WeaponMeshAssets[I]);
+	}
+	// pegada: leva o ponto da mão (Grip) da arma para a origem e gira o cano para a frente do personagem (+Y da malha)
+	const FRatWeaponArt& Art = RatuchoDefaults::WeaponArt(WeaponType);
+	const FQuat R(FVector::UpVector, FMath::DegreesToRadians(Art.Yaw));
+	WeaponGripFix = FTransform(R, R.RotateVector(-Art.Grip));
 }
 
 void ARatCharacter::PossessedBy(AController* NewController)
@@ -498,6 +513,8 @@ void ARatCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 	EIC->BindAction(A.Reload, ETriggerEvent::Started, this, &ARatCharacter::Input_Reload);
 	EIC->BindAction(A.Weapon1, ETriggerEvent::Started, this, &ARatCharacter::Input_Weapon1);
 	EIC->BindAction(A.Weapon2, ETriggerEvent::Started, this, &ARatCharacter::Input_Weapon2);
+	EIC->BindAction(A.Weapon3, ETriggerEvent::Started, this, &ARatCharacter::Input_Weapon3);
+	EIC->BindAction(A.Weapon4, ETriggerEvent::Started, this, &ARatCharacter::Input_Weapon4);
 	EIC->BindAction(A.WeaponNext, ETriggerEvent::Started, this, &ARatCharacter::Input_WeaponNext);
 }
 
@@ -656,7 +673,7 @@ void ARatCharacter::UpdateAnimation(float DeltaSeconds)
 
 	if (WeaponMesh)
 	{
-		WeaponMesh->SetRelativeTransform(Puppet->GetWeaponTransform());
+		WeaponMesh->SetRelativeTransform(WeaponGripFix * Puppet->GetWeaponTransform());
 	}
 	if (CheeseSocket)
 	{

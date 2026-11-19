@@ -23,7 +23,7 @@ public:
 
 	/** Arma escolhida; mantida entre respawns. */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")
-	ERatWeaponType Weapon = ERatWeaponType::Slingshot;
+	ERatWeaponType Weapon = ERatWeaponType::CheesePistol;
 
 	/** Personagem escolhido (Pip, Neve, Vovô). */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Ratucho")

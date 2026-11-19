@@ -43,7 +43,7 @@ void ARatuchoGameMode::InitGame(const FString& MapName, const FString& Options, 
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	RequestedBots = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Bots"), DefaultBots), 0, MaxBots);
-	HostWeapon = static_cast<ERatWeaponType>(FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Weapon"), 0), 0, 1));
+	HostWeapon = static_cast<ERatWeaponType>(FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Weapon"), 0), 0, RatuchoDefaults::NumWeapons - 1));
 	HostCharacter = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Char"), 0), 0, 2);
 	AutoRestartDelay = FMath::Max(0, UGameplayStatics::GetIntOption(Options, TEXT("AutoRestart"), 0));
 	bLogBots = UGameplayStatics::GetIntOption(Options, TEXT("BotLog"), 0) != 0;
@@ -58,7 +58,7 @@ FString ARatuchoGameMode::InitNewPlayer(APlayerController* NewPlayerController, 
 	{
 		const int32 Index = NextHumanIndex++;
 		const int32 WeaponOpt = UGameplayStatics::GetIntOption(Options, TEXT("Weapon"), static_cast<int32>(HostWeapon));
-		PS->Weapon = static_cast<ERatWeaponType>(FMath::Clamp(WeaponOpt, 0, 1));
+		PS->Weapon = static_cast<ERatWeaponType>(FMath::Clamp(WeaponOpt, 0, RatuchoDefaults::NumWeapons - 1));
 		PS->Character = static_cast<ERatCharacterType>(FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Char"), HostCharacter), 0, 2));
 		PS->RatColor = RatuchoDefaults::CharacterFurColor(PS->Character);
 

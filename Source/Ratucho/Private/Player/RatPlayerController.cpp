@@ -94,6 +94,8 @@ void ARatPlayerController::EnsureInputCreated()
 	Actions.Pause       = MakeAction(TEXT("IA_Pause"), EInputActionValueType::Boolean);
 	Actions.Weapon1     = MakeAction(TEXT("IA_Weapon1"), EInputActionValueType::Boolean);
 	Actions.Weapon2     = MakeAction(TEXT("IA_Weapon2"), EInputActionValueType::Boolean);
+	Actions.Weapon3     = MakeAction(TEXT("IA_Weapon3"), EInputActionValueType::Boolean);
+	Actions.Weapon4     = MakeAction(TEXT("IA_Weapon4"), EInputActionValueType::Boolean);
 	Actions.WeaponNext  = MakeAction(TEXT("IA_WeaponNext"), EInputActionValueType::Boolean);
 
 	GameplayContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Gameplay"));
@@ -134,6 +136,8 @@ void ARatPlayerController::EnsureInputCreated()
 	GameplayContext->MapKey(Actions.Pause, EKeys::Escape);
 	GameplayContext->MapKey(Actions.Weapon1, EKeys::One);
 	GameplayContext->MapKey(Actions.Weapon2, EKeys::Two);
+	GameplayContext->MapKey(Actions.Weapon3, EKeys::Three);
+	GameplayContext->MapKey(Actions.Weapon4, EKeys::Four);
 	GameplayContext->MapKey(Actions.WeaponNext, EKeys::MouseScrollUp);
 	GameplayContext->MapKey(Actions.WeaponNext, EKeys::MouseScrollDown);
 }
@@ -387,6 +391,23 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 				UE_LOG(LogRatucho, Display, TEXT("[Tunnel] fora de qualquer buraco em %s"), *Rat->GetActorLocation().ToCompactString());
 			}
 		}
+		return;
+	}
+	if (AutoMoveMode == 11)
+	{
+		// Vitrine da pegada: rato parado de perfil (e depois de frente), câmera perto; troca de arma a cada 2 s.
+		if (HasAuthority())
+		{
+			Rat->SetActorRotation(FRotator(0.f, 90.f, 0.f));
+			if (Rat->CameraBoom) { Rat->CameraBoom->TargetArmLength = 230.f; }
+			const int32 W = static_cast<int32>(AutoMoveTime / 2.f) % RatuchoDefaults::NumWeapons;
+			if (Rat->GetWeapon() && static_cast<int32>(Rat->GetWeapon()->GetWeaponType()) != W)
+			{
+				Rat->GetWeapon()->ServerSetWeapon(static_cast<ERatWeaponType>(W));
+			}
+		}
+		const bool bFront = FMath::Fmod(AutoMoveTime, 2.f) > 1.f;
+		SetControlRotation(FRotator(-22.f, bFront ? -90.f : 0.f, 0.f));
 		return;
 	}
 	if (AutoMoveMode == 10)

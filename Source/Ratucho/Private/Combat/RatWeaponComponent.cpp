@@ -15,8 +15,10 @@ URatWeaponComponent::URatWeaponComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	SetIsReplicatedByDefault(true);
-	SlingshotStats = RatuchoDefaults::MakeWeaponStats(ERatWeaponType::Slingshot);
-	CapBlasterStats = RatuchoDefaults::MakeWeaponStats(ERatWeaponType::CapBlaster);
+	for (int32 i = 0; i < RatuchoDefaults::NumWeapons; ++i)
+	{
+		WeaponStats.Add(RatuchoDefaults::MakeWeaponStats(static_cast<ERatWeaponType>(i)));
+	}
 	ProjectileClass = ARatProjectile::StaticClass();
 }
 
@@ -31,7 +33,18 @@ void URatWeaponComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 
 const FRatWeaponStats& URatWeaponComponent::GetStats() const
 {
-	return WeaponType == ERatWeaponType::CapBlaster ? CapBlasterStats : SlingshotStats;
+	return GetStatsFor(WeaponType);
+}
+
+const FRatWeaponStats& URatWeaponComponent::GetStatsFor(ERatWeaponType Type) const
+{
+	const int32 I = static_cast<int32>(Type);
+	if (WeaponStats.IsValidIndex(I))
+	{
+		return WeaponStats[I];
+	}
+	static const FRatWeaponStats Fallback = RatuchoDefaults::MakeWeaponStats(ERatWeaponType::CheesePistol);
+	return WeaponStats.Num() > 0 ? WeaponStats[0] : Fallback;
 }
 
 ARatCharacter* URatWeaponComponent::GetRat() const
@@ -118,7 +131,8 @@ FVector URatWeaponComponent::GetMuzzleLocation() const
 	{
 		if (W->IsVisible() && W->GetStaticMesh())
 		{
-			const FVector FromGun = W->Bounds.Origin + Yaw.Vector() * 14.f;
+			// boca do cano da arma na mão (ponto medido na malha da arma)
+			const FVector FromGun = W->GetComponentTransform().TransformPosition(RatuchoDefaults::WeaponArt(WeaponType).Muzzle);
 			if (FVector::DistSquared(FromGun, Fixed) < FMath::Square(70.f))
 			{
 				return FromGun;

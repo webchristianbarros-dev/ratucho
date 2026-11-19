@@ -6,6 +6,7 @@
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
@@ -62,10 +63,12 @@ ARatProjectile::ARatProjectile()
 		Trail->SetMaterial(0, SolidMat.Object);
 	}
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CorkArt(TEXT("/Game/Ratucho/Assets/Weapons/SM_Cork.SM_Cork"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CapArt(TEXT("/Game/Ratucho/Assets/Weapons/SM_BottleCap.SM_BottleCap"));
-	CorkMeshAsset = CorkArt.Object;
-	CapMeshAsset = CapArt.Object;
+	// RATAZANA: projétil próprio de cada arma (bala de queijo, bala metálica, bola azul, gosma)
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> P0(RatuchoDefaults::WeaponArt(ERatWeaponType::CheesePistol).ProjectilePath);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> P1(RatuchoDefaults::WeaponArt(ERatWeaponType::Rifle).ProjectilePath);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> P2(RatuchoDefaults::WeaponArt(ERatWeaponType::KetchupCannon).ProjectilePath);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> P3(RatuchoDefaults::WeaponArt(ERatWeaponType::GooGun).ProjectilePath);
+	ProjectileMeshes = { P0.Object, P1.Object, P2.Object, P3.Object };
 
 	Movement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Movement"));
 	Movement->SetUpdatedComponent(Collision);
@@ -85,6 +88,8 @@ void ARatProjectile::InitProjectile(const FRatWeaponStats& Stats, ERatWeaponType
 {
 	ShooterController = Shooter;
 	Damage = Stats.Damage;
+	SplashRadius = Stats.SplashRadius;
+	SplashDamage = Stats.SplashDamage;
 	Collision->SetSphereRadius(Stats.ProjectileRadius);
 	Movement->InitialSpeed = Stats.ProjectileSpeed;
 	Movement->MaxSpeed = Stats.ProjectileSpeed * 1.5f;
@@ -130,7 +135,8 @@ void ARatProjectile::BeginPlay()
 	}
 
 	const FVector Loc = GetActorLocation();
-	RatSfx::PlayCue(this, Visual.Weapon == ERatWeaponType::CapBlaster ? ERatSfx::FireCaps : ERatSfx::FireSlingshot, &Loc);
+	const bool bHeavy = Visual.Weapon == ERatWeaponType::KetchupCannon || Visual.Weapon == ERatWeaponType::GooGun;
+	RatSfx::PlayCue(this, bHeavy ? ERatSfx::FireCaps : ERatSfx::FireSlingshot, &Loc);
 	if (GetNetMode() != NM_DedicatedServer)
 	{
 		// clarão na saída da arma
@@ -147,30 +153,28 @@ void ARatProjectile::OnRep_Visual()
 void ARatProjectile::ApplyVisual()
 {
 	Movement->ProjectileGravityScale = Visual.GravityScale;
-	const bool bCaps = Visual.Weapon == ERatWeaponType::CapBlaster;
+	const FRatWeaponArt& Art = RatuchoDefaults::WeaponArt(Visual.Weapon);
 	if (UMaterialInstanceDynamic* TMID = Trail->CreateAndSetMaterialInstanceDynamic(0))
 	{
-		// rolha: rastro creme-dourado; tampinha: rastro laranja vivo
-		TMID->SetVectorParameterValue(TEXT("Color"), bCaps ? FLinearColor(1.f, 0.4f, 0.08f) : FLinearColor(1.f, 0.7f, 0.22f));
+		TMID->SetVectorParameterValue(TEXT("Color"), Art.Trail);
 		TMID->SetScalarParameterValue(TEXT("Emissive"), 6.f);
 	}
-	UStaticMesh* Art = bCaps ? CapMeshAsset : CorkMeshAsset;
-	if (Art)
+	const int32 I = static_cast<int32>(Visual.Weapon);
+	if (ProjectileMeshes.IsValidIndex(I) && ProjectileMeshes[I])
 	{
-		// Modelos do Blender (rolha / tampinha), tamanho ampliado para leitura em jogo.
-		Mesh->SetStaticMesh(Art);
-		Mesh->SetRelativeScale3D(FVector(bCaps ? 1.4f : 1.6f));
-		Mesh->SetRelativeRotation(bCaps ? FRotator(90.f, 0.f, 0.f) : FRotator(-90.f, 0.f, 0.f));
+		// malha com a ponta em +X (direção do voo), origem no centro
+		Mesh->SetStaticMesh(ProjectileMeshes[I]);
+		Mesh->SetRelativeScale3D(FVector(Art.ProjectileScale));
+		Mesh->SetRelativeRotation(FRotator::ZeroRotator);
 		return;
 	}
 	Mesh->SetRelativeScale3D(Visual.Scale);
-	Mesh->SetRelativeRotation(bCaps ? FRotator(0.f, 0.f, 0.f) : FRotator(90.f, 0.f, 0.f));
+	Mesh->SetRelativeRotation(FRotator(90.f, 0.f, 0.f));
 	if (UMaterialInstanceDynamic* MID = Mesh->CreateAndSetMaterialInstanceDynamic(0))
 	{
 		MID->SetVectorParameterValue(TEXT("Color"), Visual.Color);
 	}
 }
-
 void ARatProjectile::PostNetReceiveVelocity(const FVector& NewVelocity)
 {
 	if (Movement)
@@ -182,16 +186,16 @@ void ARatProjectile::PostNetReceiveVelocity(const FVector& NewVelocity)
 void ARatProjectile::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (Visual.Weapon == ERatWeaponType::CapBlaster && Mesh)
+	if (Visual.Weapon == ERatWeaponType::KetchupCannon && Mesh)
 	{
-		Mesh->AddLocalRotation(FRotator(0.f, 1440.f * DeltaSeconds, 0.f));
+		Mesh->AddLocalRotation(FRotator(0.f, 0.f, 720.f * DeltaSeconds)); // bola gira no voo
 	}
 	if (Trail && !bImpacted)
 	{
 		// Rastro cresce até ~140 cm nos primeiros instantes (não aparece "atrás" da arma) e segue o voo.
 		TrailAge += DeltaSeconds;
 		const float Len = FMath::Min(140.f, TrailAge * GetVelocity().Size() * 0.9f);
-		const float Thick = Visual.Weapon == ERatWeaponType::CapBlaster ? 0.075f : 0.065f;
+		const float Thick = Visual.Weapon == ERatWeaponType::Rifle ? 0.035f : (Visual.Weapon == ERatWeaponType::KetchupCannon ? 0.09f : 0.065f);
 		Trail->SetRelativeScale3D(FVector(Thick, Thick, FMath::Max(0.01f, Len / 100.f)));
 		Trail->SetRelativeLocation(FVector(-Len * 0.5f - 6.f, 0.f, 0.f));
 	}
@@ -206,17 +210,51 @@ void ARatProjectile::HandleStop(const FHitResult& Hit)
 	bImpacted = true;
 
 	bool bHitRat = false;
-	if (ARatCharacter* Rat = Cast<ARatCharacter>(Hit.GetActor()))
+	AController* InstController = ShooterController.Get();
+	ARatCharacter* Direct = Cast<ARatCharacter>(Hit.GetActor());
+	if (Direct)
 	{
-		AController* InstController = ShooterController.Get();
 		FPointDamageEvent Event(Damage, Hit, GetVelocity().GetSafeNormal(), nullptr);
-		const float Applied = Rat->TakeDamage(Damage, Event, InstController, this);
+		const float Applied = Direct->TakeDamage(Damage, Event, InstController, this);
 		bHitRat = Applied > 0.f;
 		if (bHitRat)
 		{
 			if (ARatPlayerController* PC = Cast<ARatPlayerController>(InstController))
 			{
-				PC->ClientHitConfirmed(Rat->IsDead());
+				PC->ClientHitConfirmed(Direct->IsDead());
+			}
+		}
+	}
+	// estouro em área (canhão de ketchup): atinge quem está perto e sem parede no meio; o atirador não se fere
+	if (SplashRadius > 0.f && SplashDamage > 0.f)
+	{
+		const FVector C = Hit.ImpactPoint + Hit.ImpactNormal * 10.f;
+		for (ARatCharacter* R : TActorRange<ARatCharacter>(GetWorld()))
+		{
+			if (!R || R == Direct || R == GetInstigator() || R->IsDead())
+			{
+				continue;
+			}
+			const float D = FVector::Dist(R->GetActorLocation(), C);
+			if (D > SplashRadius)
+			{
+				continue;
+			}
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(RatSplash), false, this);
+			Q.AddIgnoredActor(R);
+			if (GetWorld()->LineTraceTestByChannel(C, R->GetActorLocation(), ECC_Visibility, Q))
+			{
+				continue;
+			}
+			const float Amount = SplashDamage * FMath::Lerp(1.f, 0.3f, D / SplashRadius);
+			FPointDamageEvent Event(Amount, Hit, (R->GetActorLocation() - C).GetSafeNormal(), nullptr);
+			if (R->TakeDamage(Amount, Event, InstController, this) > 0.f)
+			{
+				bHitRat = true;
+				if (ARatPlayerController* PC = Cast<ARatPlayerController>(InstController))
+				{
+					PC->ClientHitConfirmed(R->IsDead());
+				}
 			}
 		}
 	}
@@ -237,14 +275,19 @@ void ARatProjectile::MulticastImpact_Implementation(FVector_NetQuantize Location
 	SetActorHiddenInGame(true);
 	const FVector Loc = Location;
 	RatSfx::PlayCue(this, bHitRat ? ERatSfx::HitRat : ERatSfx::HitWorld, &Loc);
+	const FRatWeaponArt& Art = RatuchoDefaults::WeaponArt(Visual.Weapon);
+	if (Visual.Weapon == ERatWeaponType::KetchupCannon)
+	{
+		// estouro grande (mostra a área de dano)
+		ARatImpactFX::SpawnBurst(GetWorld(), Loc, Normal, FLinearColor(0.35f, 0.6f, 1.f), 2.6f, 14, 520.f);
+	}
 	if (bHitRat)
 	{
 		ARatImpactFX::SpawnBurst(GetWorld(), Loc, Normal, FLinearColor(1.f, 0.3f, 0.15f), 0.9f, 9, 420.f);
 	}
 	else
 	{
-		const bool bCaps = Visual.Weapon == ERatWeaponType::CapBlaster;
-		ARatImpactFX::SpawnBurst(GetWorld(), Loc, Normal, bCaps ? FLinearColor(1.f, 0.6f, 0.2f) : FLinearColor(1.f, 0.92f, 0.7f), 0.45f, 6, 320.f);
+		ARatImpactFX::SpawnBurst(GetWorld(), Loc, Normal, Art.Trail, 0.45f, 6, 320.f);
 	}
 }
 

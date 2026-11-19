@@ -20,8 +20,9 @@ def main():
             continue
         name = os.path.splitext(f)[0]          # SM_<Nome>
         short = name[3:]
-        mi = make_mi("MI_" + short, pbr, {"BaseColor": tex(TEX_DST + "/T_%s_D" % short), "Normal": tex(TEX_DST + "/T_%s_N" % short),
-                                           "RM": tex(TEX_DST + "/T_%s_RM" % short)})
+        texname = "Projeteis_4" if short.startswith("Proj_") else short   # projéteis usam a textura da folha
+        mi = make_mi("MI_" + short, pbr, {"BaseColor": tex(TEX_DST + "/T_%s_D" % texname), "Normal": tex(TEX_DST + "/T_%s_N" % texname),
+                                           "RM": tex(TEX_DST + "/T_%s_RM" % texname)})
         m = import_fbx(os.path.join(fdir, f), DST, name)
         if not m:
             log("FALHOU " + name)

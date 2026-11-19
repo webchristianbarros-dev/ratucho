@@ -15,7 +15,7 @@ struct FRatProjectileVisual
 {
 	GENERATED_BODY()
 
-	UPROPERTY() ERatWeaponType Weapon = ERatWeaponType::Slingshot;
+	UPROPERTY() ERatWeaponType Weapon = ERatWeaponType::CheesePistol;
 	UPROPERTY() float GravityScale = 0.f;
 	UPROPERTY() FVector_NetQuantize10 Scale = FVector(0.1f);
 	UPROPERTY() FLinearColor Color = FLinearColor::White;
@@ -45,8 +45,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Projectile")
 	TObjectPtr<UProjectileMovementComponent> Movement;
 
-	UPROPERTY(EditAnywhere, Category = "Ratucho|Projectile") TObjectPtr<UStaticMesh> CorkMeshAsset;
-	UPROPERTY(EditAnywhere, Category = "Ratucho|Projectile") TObjectPtr<UStaticMesh> CapMeshAsset;
+	UPROPERTY(EditAnywhere, Category = "Ratucho|Projectile") TArray<TObjectPtr<UStaticMesh>> ProjectileMeshes;
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void PostNetReceiveVelocity(const FVector& NewVelocity) override;
@@ -76,6 +75,8 @@ private:
 	FRatProjectileVisual Visual;
 
 	float Damage = 0.f;
+	float SplashRadius = 0.f;
+	float SplashDamage = 0.f;
 	bool bImpacted = false;
 
 	/** Quem disparou (para crédito da eliminação mesmo que o atirador morra antes do impacto). */
