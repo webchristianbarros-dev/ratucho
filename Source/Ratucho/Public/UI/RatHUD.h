@@ -61,6 +61,8 @@ private:
 	void Triangle(const FVector2D& A, const FVector2D& B, const FVector2D& Cc, const FLinearColor& Color);
 	void Poly(const TArray<FVector2D>& Pts, const FLinearColor& Color);
 	void Tex(UTexture2D* T, float X, float Y, float W, float H, const FLinearColor& Tint = FLinearColor::White);
+	/** Textura centrada em C, girada (graus, horário). */
+	void TexRot(UTexture2D* T, const FVector2D& C, float W, float H, float AngleDeg, const FLinearColor& Tint = FLinearColor::White);
 	/** Retrato redondo do personagem com anel colorido. */
 	void Portrait(const FVector2D& C, float R, const ARatPlayerState* PS, const FLinearColor& RingColor, bool bDim = false);
 	void CheeseIcon(const FVector2D& C, float S);
@@ -78,6 +80,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> LogoTex;
 	UPROPERTY(Transient) TObjectPtr<UFont> UIFont;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> WeaponIcons;
+	// peças do kit de interface RATAZANA (renderizadas do modelo 3D)
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> TimerTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> CheesePlateTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> PlayersTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> PinTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> CheeseTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> ArrowTex;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> MapFrameTex;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> PortraitTex;
 
 	float UIScale = 1.f;

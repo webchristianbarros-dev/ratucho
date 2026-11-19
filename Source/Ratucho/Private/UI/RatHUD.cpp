@@ -70,6 +70,15 @@ ARatHUD::ARatHUD()
 	static ConstructorHelpers::FObjectFinder<UTexture2D> I2(RatuchoDefaults::WeaponArt(ERatWeaponType::KetchupCannon).IconPath);
 	static ConstructorHelpers::FObjectFinder<UTexture2D> I3(RatuchoDefaults::WeaponArt(ERatWeaponType::GooGun).IconPath);
 	WeaponIcons = { I0.Object, I1.Object, I2.Object, I3.Object };
+	static ConstructorHelpers::FObjectFinder<UTexture2D> UTimer(TEXT("/Game/Ratucho/UI/Textures/T_UI_TimerWood.T_UI_TimerWood"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> UPlate(TEXT("/Game/Ratucho/UI/Textures/T_UI_CheesePlateWood.T_UI_CheesePlateWood"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> UPlayers(TEXT("/Game/Ratucho/UI/Textures/T_UI_PlayersWood.T_UI_PlayersWood"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> UPin(TEXT("/Game/Ratucho/UI/Textures/T_UI_Pin.T_UI_Pin"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> UCheese(TEXT("/Game/Ratucho/UI/Textures/T_UI_Cheese.T_UI_Cheese"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> UArrow(TEXT("/Game/Ratucho/UI/Textures/T_UI_Arrow.T_UI_Arrow"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> UFrame(TEXT("/Game/Ratucho/UI/Textures/T_UI_MapFrame.T_UI_MapFrame"));
+	TimerTex = UTimer.Object; CheesePlateTex = UPlate.Object; PlayersTex = UPlayers.Object; PinTex = UPin.Object;
+	CheeseTex = UCheese.Object; ArrowTex = UArrow.Object; MapFrameTex = UFrame.Object;
 	PortraitTex = { PPip.Object, PNeve.Object, PVovo.Object };
 }
 
@@ -240,6 +249,19 @@ void ARatHUD::Tex(UTexture2D* T, float X, float Y, float W, float H, const FLine
 	Canvas->DrawItem(Item);
 }
 
+void ARatHUD::TexRot(UTexture2D* T, const FVector2D& C, float W, float H, float AngleDeg, const FLinearColor& Tint)
+{
+	if (!T || !T->GetResource())
+	{
+		return;
+	}
+	FCanvasTileItem Item(C - FVector2D(W, H) * 0.5f, T->GetResource(), FVector2D(W, H), Tint);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Item.Rotation = FRotator(0.f, AngleDeg, 0.f);
+	Item.PivotPoint = FVector2D(0.5f, 0.5f);
+	Canvas->DrawItem(Item);
+}
+
 UTexture2D* ARatHUD::PortraitTexture(ERatCharacterType Type) const
 {
 	const int32 I = static_cast<int32>(Type);
@@ -268,6 +290,13 @@ void ARatHUD::Portrait(const FVector2D& C, float R, const ARatPlayerState* PS, c
 
 void ARatHUD::CheeseIcon(const FVector2D& C, float Sz)
 {
+	if (CheeseTex && CheeseTex->GetResource())
+	{
+		// queijo 3D do kit RATAZANA (256 x 201)
+		const float W = Sz * 2.4f, H = W * 201.f / 256.f;
+		Tex(CheeseTex, C.X - W * 0.5f, C.Y - H * 0.5f, W, H);
+		return;
+	}
 	// cunha de queijo: face superior clara, frente amarela, lateral escura, furinhos
 	const FVector2D L = C + FVector2D(-Sz, Sz * 0.55f), Rr = C + FVector2D(Sz, Sz * 0.55f), Tp = C + FVector2D(Sz * 0.55f, -Sz * 0.75f);
 	Triangle(L + FVector2D(2, 2) * S(), Rr + FVector2D(2, 2) * S(), Tp + FVector2D(2, 2) * S(), FLinearColor(0, 0, 0, 0.35f));
@@ -516,13 +545,20 @@ void ARatHUD::DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me)
 	const FString TimeStr = FormatTime(bWarm ? GS->RoundDuration : Remaining);
 	const bool bHurry = !bWarm && Remaining <= 10.f;
 
-	// Cronômetro (fim da rodada)
-	const float PW = 172.f * S(), PH = 50.f * S(), PY = 12.f * S();
-	Pill(CX - PW * 0.5f, PY, PW, PH, bHurry ? FLinearColor(0.35f, 0.04f, 0.03f, 0.78f) : HudColors::Card);
-	const float Pulse = bHurry ? 1.f + 0.08f * FMath::Sin(GetWorld()->GetTimeSeconds() * 12.f) : 1.f;
-	ClockIcon(FVector2D(CX - PW * 0.5f + 28.f * S(), PY + PH * 0.5f + 2.f * S()), 14.f * S() * Pulse);
-	Text(TimeStr, CX + 16.f * S(), PY + PH * 0.5f, bHurry ? HudColors::HealthLow : HudColors::White, 1.5f * Pulse, true, true);
-
+	// Cronômetro (fim da rodada): placa de madeira com relógio do kit; o tempo vai na janela escura
+	const float TW = 300.f * S(), TH = TW * 394.f / 1024.f, TY = 4.f * S();
+	const float PW = TW, PH = TH, PY = TY;
+	const float Pulse = bHurry ? 1.f + 0.06f * FMath::Sin(GetWorld()->GetTimeSeconds() * 12.f) : 1.f;
+	if (TimerTex)
+	{
+		Tex(TimerTex, CX - TW * 0.5f, TY, TW, TH);
+		Text(TimeStr, CX - TW * 0.5f + TW * 0.64f, TY + TH * 0.5f, bHurry ? HudColors::HealthLow : FLinearColor(1.f, 0.95f, 0.82f), 1.55f * Pulse, true, true);
+	}
+	else
+	{
+		Pill(CX - PW * 0.5f, PY, PW, PH, HudColors::Card);
+		Text(TimeStr, CX, PY + PH * 0.5f, HudColors::White, 1.5f, true, true);
+	}
 	// Queijo: estado + distância
 	FString CheeseText;
 	FLinearColor CheeseColor = HudColors::White;
@@ -555,12 +591,19 @@ void ARatHUD::DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me)
 		}
 		CheeseColor = HudColors::Carrier;
 	}
-	const FVector2D TS = Measure(CheeseText, 0.95f);
-	const float CW = FMath::Max(150.f * S(), TS.X + 72.f * S());
-	const float CY = PY + PH + 8.f * S();
-	Pill(CX - CW * 0.5f, CY, CW, 38.f * S(), HudColors::Card);
-	CheeseIcon(FVector2D(CX - CW * 0.5f + 26.f * S(), CY + 19.f * S()), 11.f * S());
-	Text(CheeseText, CX + 16.f * S(), CY + 19.f * S(), CheeseColor, 0.95f, true, true);
+	// placa do queijo (madeira, com o queijo do kit): estado + distância na janela escura
+	const float CPW = 270.f * S(), CPH = CPW * 334.f / 1024.f;
+	const float CY = PY + PH - 4.f * S();
+	if (CheesePlateTex)
+	{
+		Tex(CheesePlateTex, CX - CPW * 0.5f, CY, CPW, CPH);
+		Text(CheeseText, CX - CPW * 0.5f + CPW * 0.63f, CY + CPH * 0.5f, CheeseColor, 0.85f, true, true);
+	}
+	else
+	{
+		Pill(CX - CPW * 0.5f, CY, CPW, 38.f * S(), HudColors::Card);
+		Text(CheeseText, CX, CY + 19.f * S(), CheeseColor, 0.95f, true, true);
+	}
 
 	if (bWarm)
 	{
@@ -569,25 +612,21 @@ void ARatHUD::DrawTimerAndCheese(const ARatuchoGameState* GS, ARatCharacter* Me)
 	}
 	else if (Me && CheeseCarrier == Me)
 	{
-		Text(TEXT("Segure o queijo até o fim!"), CX, CY + 56.f * S(), HudColors::Local, 0.82f, true, true);
+		Text(TEXT("Segure o queijo até o fim!"), CX, CY + CPH + 12.f * S(), HudColors::Local, 0.82f, true, true);
 	}
 
-	// Canto superior direito: modo da partida
+	// Canto superior direito: placa de jogadores do kit (cabecinhas de rato + luz verde)
 	const int32 Humans = GS->PlayerArray.FilterByPredicate([](const APlayerState* P) { return P && !P->IsABot(); }).Num();
-	const FString Mode = FString::Printf(TEXT("Partida LAN  •  %d jogador%s"), Humans, Humans == 1 ? TEXT("") : TEXT("es"));
-	const FVector2D MS = Measure(Mode, 0.75f);
-	const float MW = MS.X + 74.f * S();
-	const float MX = Canvas->ClipX - MW - 18.f * S();
-	Pill(MX, 14.f * S(), MW, 36.f * S(), HudColors::Card);
-	// ícone de "pessoas"
-	const FVector2D PI0(MX + 22.f * S(), 32.f * S());
-	Circle(PI0 + FVector2D(-5.f, -5.f) * S(), 4.f * S(), FLinearColor(1.f, 0.85f, 0.3f), 12);
-	Circle(PI0 + FVector2D(5.f, -5.f) * S(), 4.f * S(), FLinearColor(1.f, 0.85f, 0.3f), 12);
-	RoundPanel(PI0.X - 11.f * S(), PI0.Y, 22.f * S(), 8.f * S(), 4.f * S(), FLinearColor(1.f, 0.85f, 0.3f));
-	Text(Mode, MX + 40.f * S(), 32.f * S(), HudColors::White, 0.75f, false, true);
-	Circle(FVector2D(MX + MW - 18.f * S(), 32.f * S()), 6.f * S(), HudColors::Health, 14);
+	const int32 Total = GS->PlayerArray.Num();
+	const float MW = 230.f * S(), MH = MW * 284.f / 768.f;
+	const float MX = Canvas->ClipX - MW - 12.f * S();
+	if (PlayersTex)
+	{
+		Tex(PlayersTex, MX, 6.f * S(), MW, MH);
+		Text(FString::Printf(TEXT("%d/%d"), Humans, Total), MX + MW * 0.6f, 6.f * S() + MH * 0.5f, FLinearColor(1.f, 0.95f, 0.82f), 0.95f, true, true);
+		Text(TEXT("LAN"), MX + MW * 0.6f, 6.f * S() + MH * 0.5f + 18.f * S(), FLinearColor(1.f, 0.9f, 0.7f, 0.7f), 0.5f, true, true, false);
+	}
 }
-
 void ARatHUD::DrawStatusCard(ARatCharacter* Me)
 {
 	if (!Me)
@@ -803,8 +842,8 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 	{
 		return;
 	}
-	const float R = 112.f * S();
-	const FVector2D C(Canvas->ClipX - R - 24.f * S(), Canvas->ClipY - R - 24.f * S());
+	const float R = 104.f * S();
+	const FVector2D C(Canvas->ClipX - R * 1.25f - 14.f * S(), Canvas->ClipY - R * 1.25f - 14.f * S());
 	const float Range = 1500.f; // cm visíveis no raio
 	const float Yaw = PlayerOwner->GetControlRotation().Yaw;
 	const FVector Me3 = Me->GetActorLocation();
@@ -872,10 +911,8 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 	EnsureMinimapCapture();
 
 	// moldura fina clara + fundo escuro translúcido (como na referência)
-	Circle(C + FVector2D(1.f, 3.f) * S(), R + 6.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.35f), 56);
-	Circle(C, R + 4.f * S(), FLinearColor(0.02f, 0.02f, 0.03f, 0.85f), 56);
-	Circle(C, R + 2.5f * S(), FLinearColor(0.86f, 0.86f, 0.88f, 0.95f), 56);
-	Circle(C, R, FLinearColor(0.07f, 0.07f, 0.09f, 0.9f), 56);
+	Circle(C + FVector2D(2.f, 5.f) * S(), R + 18.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.35f), 56);
+	Circle(C, R + 2.f * S(), FLinearColor(0.24f, 0.15f, 0.08f, 1.f), 56);   // fundo "madeira" fora da cozinha
 
 	// foto de cima, recortada no círculo e girando com a câmera
 	if (MinimapRT && MinimapRT->GetResource() && MinimapCaptures > 0)
@@ -886,7 +923,7 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 			return FVector2D(0.5f + (W.Y - MinimapCenterW.Y) / MinimapOrthoW, 0.5f - (W.X - MinimapCenterW.X) / MinimapOrthoW);
 		};
 		const int32 Seg = 56;
-		const FLinearColor Tint(0.72f, 0.7f, 0.8f, 1.f);
+		const FLinearColor Tint(0.95f, 0.92f, 0.88f, 1.f);
 		TArray<FCanvasUVTri> List;
 		const FVector2D UV0 = UVOf(Me3);
 		for (int32 i = 0; i < Seg; ++i)
@@ -912,13 +949,9 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 	Ring(C, R, 14.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.28f), 56);
 	Ring(C, R, 6.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.3f), 56);
 
-	// brilho roxo em volta de você
+	// halo suave em volta de você
 	const float Glow = 0.85f + 0.15f * FMath::Sin(GetWorld()->GetTimeSeconds() * 2.f);
-	for (int32 k = 0; k < 6; ++k)
-	{
-		const float GR = (16.f + k * 9.f) * S() * Glow;
-		Circle(C + FVector2D(-3.f * S(), 2.f * S()), GR, FLinearColor(0.75f, 0.15f, 0.85f, 0.07f), 32);
-	}
+	Circle(C, 26.f * S() * Glow, FLinearColor(1.f, 0.9f, 0.4f, 0.12f), 32);
 
 	// linhas brancas: paredes da sala e contorno dos móveis (estilo planta)
 	const float Clip = R - 1.f * S();
@@ -926,7 +959,7 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 	for (int32 i = 0; i < 4; ++i)
 	{
 		FVector2D A = ToMapRaw(FVector(RC[i], 0)), B = ToMapRaw(FVector(RC[(i + 1) % 4], 0));
-		if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f, 1.f, 1.f, 0.85f), 2.2f * S());
+		if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f, 0.95f, 0.85f, 0.9f), 2.6f * S());
 	}
 	for (const FBox2D& Bx : MinimapBoxes)
 	{
@@ -934,7 +967,7 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 		for (int32 k = 0; k < 4; ++k)
 		{
 			FVector2D A = ToMapRaw(FVector(Cn[k], 0)), B = ToMapRaw(FVector(Cn[(k + 1) % 4], 0));
-			if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f, 1.f, 1.f, 0.42f), 1.2f * S());
+			if (ClipSegmentToCircle(A, B, C, Clip)) DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.f, 0.95f, 0.85f, 0.3f), 1.f * S());
 		}
 	}
 	for (const FVector2D& H : MinimapHoles)
@@ -982,7 +1015,18 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 		Circle(P + FVector2D(4.5f, 2.5f) * S(), 2.f * S(), FLinearColor(0.85f, 0.5f, 0.02f), 10);
 		Circle(P + FVector2D(2.f, -4.f) * S(), 1.6f * S(), FLinearColor(0.85f, 0.5f, 0.02f), 8);
 	}
-	// você: seta branca (apontando para onde a câmera olha)
+	// moldura de madeira do kit por cima do mapa
+	if (MapFrameTex)
+	{
+		const float FS = 2.f * R / 0.8f;   // o miolo transparente da moldura tem 80% do raio
+		Tex(MapFrameTex, C.X - FS * 0.5f, C.Y - FS * 0.5f * 781.f / 768.f, FS, FS * 781.f / 768.f);
+	}
+	// você: seta do kit (apontando para onde a câmera olha)
+	if (ArrowTex)
+	{
+		TexRot(ArrowTex, C, 26.f * S(), 26.f * S() * 196.f / 256.f, 0.f);
+	}
+	else
 	{
 		const float A = 11.f * S();
 		Triangle(C + FVector2D(0, -A * 1.25f), C + FVector2D(-A * 1.0f, A * 1.05f), C + FVector2D(A * 1.0f, A * 1.05f), FLinearColor(0.f, 0.f, 0.f, 0.55f));
@@ -1093,9 +1137,17 @@ void ARatHUD::DrawCheeseMarker(const ARatuchoGameState* GS, ARatCharacter* Me)
 	if (bOnScreen)
 	{
 		const FVector2D P(Screen.X, Screen.Y - (Holder ? 70.f : 20.f) * S());
-		Circle(P, (20.f + 6.f * Pulse) * S(), FLinearColor(Col.R, Col.G, Col.B, 0.12f + 0.1f * Pulse), 28);
-		Ring(P, (20.f + 6.f * Pulse) * S(), 2.f * S(), FLinearColor(Col.R, Col.G, Col.B, 0.8f), 28);
-		CheeseIcon(P, 12.f * S());
+		if (PinTex)
+		{
+			// pino do kit (com o queijo dentro), a ponta toca o alvo; balança de leve
+			const float PH = (64.f + 6.f * Pulse) * S(), PWd = PH * 384.f / 563.f;
+			Tex(PinTex, P.X - PWd * 0.5f, P.Y - PH + 10.f * S(), PWd, PH, Holder ? FLinearColor(1.f, 0.7f, 0.55f) : FLinearColor::White);
+		}
+		else
+		{
+			Circle(P, (20.f + 6.f * Pulse) * S(), FLinearColor(Col.R, Col.G, Col.B, 0.12f + 0.1f * Pulse), 28);
+			CheeseIcon(P, 12.f * S());
+		}
 		const FVector2D TS = Measure(DistStr, 0.65f);
 		Pill(P.X - TS.X * 0.5f - 9.f * S(), P.Y + 26.f * S(), TS.X + 18.f * S(), 22.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.6f), FLinearColor(Col.R, Col.G, Col.B, 0.5f));
 		Text(DistStr, P.X, P.Y + 37.f * S(), Col, 0.65f, true, true);
@@ -1124,11 +1176,20 @@ void ARatHUD::DrawCheeseMarker(const ARatuchoGameState* GS, ARatCharacter* Me)
 			P.Y = Canvas->ClipY - Block;
 		}
 		const FVector2D Perp(-Dir.Y, Dir.X);
-		Circle(P, 22.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.55f), 24);
-		Ring(P, 22.f * S(), 2.5f * S(), Col, 24);
-		const FVector2D Tip = P + Dir * (32.f + 4.f * Pulse) * S();
-		Triangle(Tip, P + Dir * 20.f * S() + Perp * 10.f * S(), P + Dir * 20.f * S() - Perp * 10.f * S(), Col);
-		CheeseIcon(P, 11.f * S());
+		Circle(P, 24.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.45f), 24);
+		CheeseIcon(P, 12.f * S());
+		if (ArrowTex)
+		{
+			// seta do kit apontando para o queijo (a textura aponta para cima)
+			const float Ang = FMath::RadiansToDegrees(FMath::Atan2(Dir.X, -Dir.Y));
+			const FVector2D AC = P + Dir * (34.f + 4.f * Pulse) * S();
+			TexRot(ArrowTex, AC, 34.f * S(), 34.f * S() * 196.f / 256.f, Ang, Holder ? FLinearColor(1.f, 0.6f, 0.45f) : FLinearColor::White);
+		}
+		else
+		{
+			const FVector2D Tip = P + Dir * (32.f + 4.f * Pulse) * S();
+			Triangle(Tip, P + Dir * 20.f * S() + Perp * 10.f * S(), P + Dir * 20.f * S() - Perp * 10.f * S(), Col);
+		}
 		Text(DistStr, P.X, P.Y + 34.f * S(), Col, 0.62f, true, true);
 	}
 }
@@ -1137,7 +1198,7 @@ void ARatHUD::DrawFeed(const ARatuchoGameState* GS)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	const TArray<FRatFeedEntry>& Feed = GS->GetFeed();
-	float Y = 62.f * S();
+	float Y = 100.f * S();
 	const float X = Canvas->ClipX - 22.f * S();
 	int32 Shown = 0;
 	for (int32 i = Feed.Num() - 1; i >= 0 && Shown < 4; --i)
