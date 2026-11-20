@@ -37,11 +37,18 @@ enum class ERatSfx : uint8
 	FireRifle,
 	FireKetchup,
 	FireGoo,
+	// acerto na cabeça e explosão (ketchup)
+	Headshot,
+	Explosion,
 	Count
 };
 
 namespace RatSfx
 {
-	/** Toca um efeito. Se Location for informado, é 3D; senão 2D. Pitch muda a altura (ex.: motor pela velocidade). */
+	/** Toca um efeito. Se Location for informado, é 3D; senão 2D. Pitch muda a altura (ex.: motor pela velocidade).
+	 *  Usa o som gravado em /Game/Ratucho/Audio quando existe (tiros, acertos, impactos); senão sintetiza. */
 	RATUCHO_API void PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Location = nullptr, float Pitch = 1.f, float VolumeScale = 1.f);
+
+	/** Música da partida (loop), ou nulo se não existir. */
+	RATUCHO_API class USoundBase* MatchMusic();
 }

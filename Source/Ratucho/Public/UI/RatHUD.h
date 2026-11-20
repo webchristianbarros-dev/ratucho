@@ -105,6 +105,8 @@ private:
 	ERatMatchPhase LastPhase = ERatMatchPhase::Warmup;
 	int32 LastCountdown = -1;
 	bool bPhaseInit = false;
+	/** Música da partida (loop) enquanto a rodada está valendo. */
+	UPROPERTY(Transient) TObjectPtr<class UAudioComponent> MusicComp;
 
 	// vista de cima real da cozinha (capturada uma vez, sem o teto)
 	void EnsureMinimapCapture();

@@ -218,7 +218,7 @@ void ARatPlayerController::ClientHitConfirmed_Implementation(bool bKilled, float
 	bLastHitWasKill = bKilled;
 	bLastHitHead = bHeadshot;
 	// tiro na cabeça: "tink" mais agudo e alto
-	RatSfx::PlayCue(this, bKilled ? ERatSfx::KillConfirm : ERatSfx::HitConfirm, nullptr, bHeadshot ? 1.45f : 1.f, bHeadshot ? 1.3f : 1.f);
+	RatSfx::PlayCue(this, bKilled ? ERatSfx::KillConfirm : (bHeadshot ? ERatSfx::Headshot : ERatSfx::HitConfirm));
 	DamageNumbers.RemoveAll([Now](const FDamageNumber& D) { return Now - D.Time > 1.0; });
 	DamageNumbers.Add({ FVector(Location) + FVector(FMath::FRandRange(-8.f, 8.f), FMath::FRandRange(-8.f, 8.f), 0.f), Damage, bHeadshot, bKilled, Now });
 }

@@ -45,19 +45,20 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		break;
 
 	case ERatWeaponType::GooGun:
-		// Pistola de gosma: rajada de 3 bolhas verdes, dispersa. Forte de perto.
-		S.DisplayName = LOCTEXT("GooGun", "Pistola de Gosma");
-		S.Description = LOCTEXT("GooGunDesc", "Rajada de 3 bolhas de gosma. Dispersa: melhor de perto.");
-		S.Damage = 9.f;
-		S.ProjectileSpeed = 6500.f;
-		S.ProjectileGravityScale = 0.2f;
-		S.MaxRange = 2400.f;
-		S.SpreadDegrees = 2.2f;
-		S.ShotsPerTrigger = 3;
+		// Pistola de gosma = a metralhadora: automática, atira sem parar enquanto o botão estiver apertado
+		// (até soltar ou acabar o pente). Bolhas rápidas, dano baixo por tiro, dispersa ao segurar.
+		S.DisplayName = LOCTEXT("GooGun", "Metralhadora de Gosma");
+		S.Description = LOCTEXT("GooGunDesc", "Automática: segure para atirar sem parar. Dispersa: melhor de perto.");
+		S.Damage = 6.f;
+		S.ProjectileSpeed = 11000.f;
+		S.ProjectileGravityScale = 0.08f;
+		S.MaxRange = 2600.f;
+		S.SpreadDegrees = 2.6f;
+		S.ShotsPerTrigger = 1;
 		S.BurstShotInterval = 0.08f;
-		S.FireInterval = 0.55f;
-		S.MagazineSize = 15;
-		S.ReloadTime = 2.0f;
+		S.FireInterval = 0.085f;
+		S.MagazineSize = 40;
+		S.ReloadTime = 2.2f;
 		S.ProjectileRadius = 14.f;
 		S.BotEngageRange = 1500.f;
 		break;

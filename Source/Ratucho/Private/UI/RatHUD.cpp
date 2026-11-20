@@ -6,7 +6,10 @@
 #include "Characters/RatCharacter.h"
 #include "Characters/RatMovementComponent.h"
 #include "Combat/RatWeaponComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -424,15 +427,20 @@ void ARatHUD::DrawHUD()
 		return;
 	}
 
-	DrawNameplates(GS, Me);
-	DrawCheeseMarker(GS, Me);
+	// a mira (e a luneta do rifle, que escurece a tela) vem primeiro: a interface fica por cima dela
+	const bool bScoped = Me && !Me->IsDead() && Me->IsAiming() && Me->GetWeapon() && Me->GetWeapon()->GetWeaponType() == ERatWeaponType::Rifle;
+	DrawCrosshair(Me);
+	if (!bScoped)
+	{
+		DrawNameplates(GS, Me);
+		DrawCheeseMarker(GS, Me);
+	}
 	// Tab: o ranking abre à esquerda (lista completa com eliminações), sem cobrir o centro da tela
 	DrawLogoAndPlayers(GS, Me, PC->IsScoreboardHeld());   // ranking lateral só com Tab segurado
 	DrawTimerAndCheese(GS, Me);
 	DrawStatusCard(Me);
 	DrawWeapons(Me);
 	DrawMinimap(GS, Me);
-	DrawCrosshair(Me);
 	DrawObjectiveAndTip(GS, Me);
 	DrawFeed(GS);
 	DrawHints(GS, Me);
@@ -451,6 +459,21 @@ void ARatHUD::PlayPhaseSounds(const ARatuchoGameState* GS)
 		if (GS->Phase == ERatMatchPhase::InProgress) RatSfx::PlayCue(this, ERatSfx::RoundStart);
 		if (GS->Phase == ERatMatchPhase::Ended) RatSfx::PlayCue(this, ERatSfx::RoundEnd);
 		LastPhase = GS->Phase;
+	}
+	// música de ação durante a rodada (some devagar no fim)
+	const bool bWantMusic = GS->Phase == ERatMatchPhase::InProgress;
+	if (bWantMusic && !MusicComp)
+	{
+		if (USoundBase* M = RatSfx::MatchMusic())
+		{
+			MusicComp = UGameplayStatics::SpawnSound2D(this, M, 0.32f, 1.f, 0.f, nullptr, false, false);
+			if (MusicComp) { MusicComp->FadeIn(1.5f, 0.32f); }
+		}
+	}
+	else if (!bWantMusic && MusicComp)
+	{
+		MusicComp->FadeOut(2.f, 0.f);
+		MusicComp = nullptr;
 	}
 	const int32 Cd = FMath::CeilToInt(GS->GetPhaseTimeRemaining());
 	const bool bBeep = (GS->Phase == ERatMatchPhase::Warmup) || (GS->Phase == ERatMatchPhase::InProgress && Cd <= 10);

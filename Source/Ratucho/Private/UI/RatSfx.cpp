@@ -1,10 +1,13 @@
 #include "UI/RatSfx.h"
 
+#include "AudioDevice.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
+#include "Sound/SoundBase.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Sound/SoundWaveProcedural.h"
 
 namespace
@@ -277,6 +280,89 @@ namespace
 	}
 }
 
+namespace
+{
+	const TCHAR* AssetName(ERatSfx Cue)
+	{
+		switch (Cue)
+		{
+		case ERatSfx::FirePistol:  return TEXT("SW_Fire_Pistol");
+		case ERatSfx::FireRifle:   return TEXT("SW_Fire_Rifle");
+		case ERatSfx::FireKetchup: return TEXT("SW_Fire_Ketchup");
+		case ERatSfx::FireGoo:     return TEXT("SW_Fire_Goo");
+		case ERatSfx::HitConfirm:  return TEXT("SW_HitMarker");
+		case ERatSfx::Headshot:    return TEXT("SW_Headshot");
+		case ERatSfx::KillConfirm: return TEXT("SW_Kill");
+		case ERatSfx::HitRat:      return TEXT("SW_HitRat");
+		case ERatSfx::HitWorld:    return TEXT("SW_HitWorld");
+		case ERatSfx::Death:       return TEXT("SW_Death");
+		case ERatSfx::Explosion:   return TEXT("SW_Explosion");
+		default:                   return nullptr;
+		}
+	}
+
+	float AssetVolume(ERatSfx Cue)
+	{
+		switch (Cue)
+		{
+		case ERatSfx::FireGoo:    return 0.55f;   // ~12 tiros/s
+		case ERatSfx::HitWorld:   return 0.45f;
+		case ERatSfx::HitConfirm: return 0.7f;
+		default:                  return 0.9f;
+		}
+	}
+
+	USoundBase* AssetFor(ERatSfx Cue)
+	{
+		static TMap<uint8, TStrongObjectPtr<USoundBase>> Cache;
+		static TSet<uint8> Missing;
+		const uint8 K = static_cast<uint8>(Cue);
+		if (const TStrongObjectPtr<USoundBase>* Found = Cache.Find(K))
+		{
+			return Found->Get();
+		}
+		const TCHAR* Name = AssetName(Cue);
+		if (!Name || Missing.Contains(K))
+		{
+			return nullptr;
+		}
+		USoundBase* S = LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Ratucho/Audio/%s.%s"), Name, Name));
+		if (!S)
+		{
+			Missing.Add(K);
+			return nullptr;
+		}
+		Cache.Add(K, TStrongObjectPtr<USoundBase>(S));
+		return S;
+	}
+
+	USoundAttenuation* RatAttenuation()
+	{
+		// tiros de longe ainda se ouvem (a cozinha é grande para um rato)
+		static TStrongObjectPtr<USoundAttenuation> A;
+		if (!A.IsValid())
+		{
+			A.Reset(NewObject<USoundAttenuation>(GetTransientPackage()));
+			A->Attenuation.bAttenuate = true;
+			A->Attenuation.bSpatialize = true;
+			A->Attenuation.AttenuationShape = EAttenuationShape::Sphere;
+			A->Attenuation.AttenuationShapeExtents = FVector(400.f, 0.f, 0.f);
+			A->Attenuation.FalloffDistance = 4500.f;
+		}
+		return A.Get();
+	}
+}
+
+USoundBase* RatSfx::MatchMusic()
+{
+	static TStrongObjectPtr<USoundBase> M;
+	if (!M.IsValid())
+	{
+		M.Reset(LoadObject<USoundBase>(nullptr, TEXT("/Game/Ratucho/Audio/SW_Music_Match.SW_Music_Match")));
+	}
+	return M.Get();
+}
+
 void RatSfx::PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Location, float Pitch, float VolumeScale)
 {
 	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
@@ -286,6 +372,21 @@ void RatSfx::PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Lo
 	}
 	if (!World || World->GetNetMode() == NM_DedicatedServer || !GEngine || !GEngine->UseSound())
 	{
+		return;
+	}
+
+	// som gravado (SourceArt/Audio -> /Game/Ratucho/Audio): bem mais encorpado que o sintetizado
+	if (USoundBase* Asset = AssetFor(Cue))
+	{
+		const float V = AssetVolume(Cue) * VolumeScale;
+		if (Location)
+		{
+			UGameplayStatics::PlaySoundAtLocation(World, Asset, *Location, V, Pitch, 0.f, RatAttenuation());
+		}
+		else
+		{
+			UGameplayStatics::PlaySound2D(World, Asset, V, Pitch);
+		}
 		return;
 	}
 
@@ -334,5 +435,13 @@ void RatSfx::PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Lo
 	else
 	{
 		UGameplayStatics::PlaySound2D(World, Wave, Volume * VolumeScale, Pitch);
+	}
+	// diagnóstico (-RatSfxLog): o som entrou mesmo no mixer?
+	static const bool bLog = FParse::Param(FCommandLine::Get(), TEXT("RatSfxLog"));
+	if (bLog)
+	{
+		FAudioDeviceHandle Dev = World->GetAudioDevice();
+		UE_LOG(LogTemp, Display, TEXT("[Sfx] cue=%d vol=%.2f device=%d useSound=%d"), static_cast<int32>(Cue), Volume * VolumeScale,
+			Dev.IsValid() ? 1 : 0, GEngine->UseSound() ? 1 : 0);
 	}
 }

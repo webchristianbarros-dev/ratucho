@@ -344,6 +344,7 @@ void ARatProjectile::MulticastImpact_Implementation(FVector_NetQuantize Location
 	const FRatWeaponArt& Art = RatuchoDefaults::WeaponArt(Visual.Weapon);
 	if (Visual.Weapon == ERatWeaponType::KetchupCannon)
 	{
+		RatSfx::PlayCue(this, ERatSfx::Explosion, &Loc);
 		// estouro grande (mostra a área de dano)
 		ARatImpactFX::SpawnBurst(GetWorld(), Loc, Normal, FLinearColor(0.35f, 0.6f, 1.f), 2.6f, 14, 520.f);
 	}
