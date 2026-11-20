@@ -144,8 +144,25 @@ void ARatProjectile::BeginPlay()
 	}
 
 	const FVector Loc = GetActorLocation();
-	const bool bHeavy = Visual.Weapon == ERatWeaponType::KetchupCannon || Visual.Weapon == ERatWeaponType::GooGun;
-	RatSfx::PlayCue(this, bHeavy ? ERatSfx::FireCaps : ERatSfx::FireSlingshot, &Loc);
+	// som de tiro por arma; quem atirou ouve em 2D (sempre claro), os outros ouvem no lugar do tiro
+	ERatSfx Cue = ERatSfx::FirePistol;
+	switch (Visual.Weapon)
+	{
+	case ERatWeaponType::Rifle:         Cue = ERatSfx::FireRifle; break;
+	case ERatWeaponType::KetchupCannon: Cue = ERatSfx::FireKetchup; break;
+	case ERatWeaponType::GooGun:        Cue = ERatSfx::FireGoo; break;
+	default: break;
+	}
+	const APawn* ShooterPawn = Cast<APawn>(GetInstigator());
+	const float PitchJitter = FMath::FRandRange(0.94f, 1.06f);
+	if (ShooterPawn && ShooterPawn->IsLocallyControlled())
+	{
+		RatSfx::PlayCue(this, Cue, nullptr, PitchJitter, 0.8f);
+	}
+	else
+	{
+		RatSfx::PlayCue(this, Cue, &Loc, PitchJitter, 1.f);
+	}
 	if (GetNetMode() != NM_DedicatedServer)
 	{
 		// clarão na saída da arma

@@ -31,6 +31,12 @@ enum class ERatSfx : uint8
 	// comemoração
 	Fanfare,
 	ConfettiPop,
+
+	// tiros, um por arma
+	FirePistol,
+	FireRifle,
+	FireKetchup,
+	FireGoo,
 	Count
 };
 

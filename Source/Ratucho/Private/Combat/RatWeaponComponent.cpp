@@ -5,6 +5,7 @@
 #include "Combat/RatProjectile.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Game/RatuchoGameMode.h"
 #include "Game/RatuchoGameState.h"
 #include "Net/UnrealNetwork.h"
@@ -162,6 +163,47 @@ FVector URatWeaponComponent::ComputeLocalAimTarget() const
 	if (GetWorld()->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, Params))
 	{
 		Target = Hit.ImpactPoint;
+	}
+
+	// Ajuda de mira: um rato inimigo visível a poucos graus da mira puxa o tiro para o corpo dele, já
+	// adiantando o movimento (o rato é pequeno e rápido; sem isto quase ninguém acertava).
+	const float AssistDeg = Rat->IsAiming() ? 3.f : 5.f;
+	const float CosLimit = FMath::Cos(FMath::DegreesToRadians(AssistDeg));
+	const ARatCharacter* Best = nullptr;
+	float BestCos = CosLimit;
+	FVector BestPoint = FVector::ZeroVector;
+	for (TActorIterator<ARatCharacter> It(GetWorld()); It; ++It)
+	{
+		const ARatCharacter* Other = *It;
+		if (Other == Rat || Other->IsDead())
+		{
+			continue;
+		}
+		const FVector Center = Other->GetActorLocation() + FVector(0.f, 0.f, 10.f);
+		const FVector To = Center - CamLoc;
+		const float Dist = To.Size();
+		if (Dist > GetStats().MaxRange || FVector::DotProduct(To, CamDir) < AlongToRat)
+		{
+			continue;
+		}
+		const float C = FVector::DotProduct(To / Dist, CamDir);
+		if (C <= BestCos)
+		{
+			continue;
+		}
+		FHitResult Block;
+		FCollisionQueryParams VisParams(SCENE_QUERY_STAT(RatAimAssist), false, Rat);
+		VisParams.AddIgnoredActor(Other);
+		if (GetWorld()->LineTraceSingleByChannel(Block, TraceStart, Center, ECC_Visibility, VisParams))
+		{
+			continue;                              // atrás de um móvel: não ajuda
+		}
+		BestCos = C; Best = Other; BestPoint = Center;
+	}
+	if (Best)
+	{
+		const float FlightTime = FVector::Dist(GetMuzzleLocation(), BestPoint) / FMath::Max(1.f, GetStats().ProjectileSpeed);
+		Target = BestPoint + Best->GetVelocity() * FlightTime * 0.85f;
 	}
 	return Target;
 }

@@ -22,7 +22,7 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		S.FireInterval = 1.15f;
 		S.MagazineSize = 4;
 		S.ReloadTime = 2.2f;
-		S.ProjectileRadius = 6.f;
+		S.ProjectileRadius = 10.f;    // raios generosos: o rato é pequeno
 		S.BotEngageRange = 4200.f;
 		break;
 
@@ -40,7 +40,7 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		S.FireInterval = 1.0f;
 		S.MagazineSize = 3;
 		S.ReloadTime = 2.4f;
-		S.ProjectileRadius = 11.f;
+		S.ProjectileRadius = 16.f;
 		S.BotEngageRange = 2200.f;
 		break;
 
@@ -58,7 +58,7 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		S.FireInterval = 0.55f;
 		S.MagazineSize = 15;
 		S.ReloadTime = 2.0f;
-		S.ProjectileRadius = 9.f;
+		S.ProjectileRadius = 14.f;
 		S.BotEngageRange = 1500.f;
 		break;
 
@@ -75,7 +75,7 @@ FRatWeaponStats RatuchoDefaults::MakeWeaponStats(ERatWeaponType Type)
 		S.FireInterval = 0.45f;
 		S.MagazineSize = 10;
 		S.ReloadTime = 1.5f;
-		S.ProjectileRadius = 7.f;
+		S.ProjectileRadius = 12.f;
 		S.BotEngageRange = 2800.f;
 		break;
 	}
@@ -138,7 +138,9 @@ UTexture* RatuchoDefaults::ClothSkinLayer(int32 ClothSlot, int32 Choice, const F
 {
 	UTexture* None = LoadObject<UTexture>(nullptr, TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_None.T_Cloth_None"));
 	const TArrayView<const FRatAccessory> Cat = Accessories(3 + ClothSlot);
-	if (ClothSlot != 0 || !Cat.IsValidIndex(Choice))
+	// "forro" na pele embaixo da roupa 3D (cor lisa da roupa + mangas): onde o corpo escapa pelas bordas aparece
+	// pano, não pelo. A saia não tem: as pernas ficam de fora.
+	if (!Cat.IsValidIndex(Choice) || FCString::Strcmp(Cat[Choice].Id, TEXT("PlaidSkirt")) == 0)
 	{
 		return None;
 	}

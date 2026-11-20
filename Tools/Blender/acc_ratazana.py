@@ -133,6 +133,9 @@ def measure_head(o):
 
 # ajuste fino por item: quanto o chapéu "afunda" (fração da altura) e deslocamento em y
 SINK = {"RedCap": 0.62, "PirateHat": 0.55, "CowboyHat": 0.52, "Beanie": 0.7, "HardHat": 0.6, "GreenCap": 0.62}
+# óculos com hastes/tira: largura alvo só da frente (lentes), em m
+LENS_FRONT = {"Sunglasses": 0.2, "Goggles": 0.21}
+LENS_GAP = {"Goggles": 0.021}   # m à frente do rosto (o olho saltado do rato atravessava a lente)
 
 
 def place(ob, item, H):
@@ -147,12 +150,21 @@ def place(ob, item, H):
         depth = (b.y - a.y) * k
         T = Vector((H["cx"], H["yfront"] - 0.008 + depth / 2 - (b.y - a.y) * k / 2 + ((a.y + b.y) / 2) * -k, H["zeye"] - hgt / 2))
         T.y = H["yfront"] - 0.006 - a.y * k      # frente das lentes um pouco à frente do rosto
+        if item in LENS_FRONT:
+            # hastes/tira para trás aumentavam a largura da caixa e as lentes ficavam pequenas e tortas:
+            # mede só a frente (lentes + armação) e centraliza nelas
+            front = [v.co for v in ob.data.vertices if v.co.y < a.y + 0.35 * (b.y - a.y)]
+            fx0 = min(p.x for p in front); fx1 = max(p.x for p in front)
+            fz = sum(p.z for p in front) / len(front)
+            k = LENS_FRONT[item] / max(fx1 - fx0, 1e-6)
+            M = Matrix.Scale(k, 4)
+            T = Vector((H["cx"] - k * (fx0 + fx1) / 2, H["yfront"] - LENS_GAP.get(item, 0.006) - a.y * k, H["zeye"] - fz * k))
     else:
         T = Vector((H["nx"], H["ny"] - (0.035 if item == "Chain" else 0.0), H["zneck"] - hgt * (0.45 if item == "Chain" else 0.25)))
     return Matrix.Translation(T) @ M
 
 
-def fit_and_export(render_layers=True):
+def fit_and_export(render_layers=True, only=None):
     os.makedirs(FBX, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=os.path.join(ENV, "Acc_Items.blend"))
     items = {o.name[4:]: o for o in bpy.data.objects if o.name.startswith("Acc_")}
@@ -167,6 +179,8 @@ def fit_and_export(render_layers=True):
     for r in RATS:
         rat = bpy.data.objects[r]
         for name, src in items.items():
+            if only and name not in only:
+                continue
             ob = src.copy(); ob.data = src.data.copy(); ob.name = "SM_Acc_%s_%s" % (name, r)
             bpy.context.scene.collection.objects.link(ob)
             ob.data.transform(place(src, name, heads[r]))
@@ -181,7 +195,8 @@ def fit_and_export(render_layers=True):
                                          path_mode="AUTO", embed_textures=False)
             ob.location = rat.location       # para o render de prévia
             placed.setdefault(r, []).append(ob)
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ENV, "Acc_Fitted.blend"))
+    if not only:   # com filtro não sobrescreve o arquivo com todos os itens encaixados
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ENV, "Acc_Fitted.blend"))
     if render_layers:
         return render_menu_layers(placed), {r: {k: round(v, 3) for k, v in h.items()} for r, h in heads.items()}
     return heads

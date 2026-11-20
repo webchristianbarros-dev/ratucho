@@ -743,6 +743,7 @@ void ARatCharacter::Input_Look(const FInputActionValue& Value)
 	// mirando: bem mais devagar (luneta do rifle ainda mais) para acertar com calma
 	const float AimSlow = FMath::Lerp(1.f, (Weapon && Weapon->GetWeaponType() == ERatWeaponType::Rifle) ? 0.3f : 0.6f, AimBlend);
 	const FVector2D V = Value.Get<FVector2D>() * LookSensitivity * AimSlow;
+	if (!V.IsNearlyZero(0.01f)) { LastLookInputTime = GetWorld()->GetTimeSeconds(); }
 	AddControllerYawInput(V.X);
 	AddControllerPitchInput(V.Y);
 }
@@ -833,6 +834,26 @@ void ARatCharacter::Tick(float DeltaSeconds)
 		FollowCamera->SetFieldOfView(FMath::Lerp(DefaultFOV, bScope ? 22.f : 62.f, AimBlend));
 		CameraBoom->TargetArmLength = FMath::Lerp(DefaultArm, bScope ? 90.f : 140.f, AimBlend);
 		if (bAim && !bCombatFacing) { SetCombatFacing(true); }
+	}
+	// Dirigindo (local): câmera de perseguição — volta para trás do veículo quando o mouse fica parado,
+	// olha um pouco de cima e se afasta/abre o campo de visão com a velocidade.
+	if (IsLocallyControlled() && DrivenVehicle && Controller && CameraBoom && FollowCamera)
+	{
+		const FVector Vel = DrivenVehicle->GetVelocity();
+		const float Speed = Vel.Size2D();
+		const float SpeedK = FMath::Clamp(Speed / 1400.f, 0.f, 1.f);
+		CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, 340.f + 140.f * SpeedK, DeltaSeconds, 3.f);
+		FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, DefaultFOV + 12.f * SpeedK, DeltaSeconds, 3.f));
+		if (GetWorld()->GetTimeSeconds() - LastLookInputTime > 0.6)
+		{
+			// derrapando, segue para onde o carro vai (não para onde o nariz aponta)
+			const float HeadingYaw = (Speed > 250.f ? Vel.Rotation().Yaw : DrivenVehicle->GetActorRotation().Yaw);
+			FRotator R = Controller->GetControlRotation();
+			const float Rate = 1.5f + 2.5f * SpeedK;
+			R.Yaw = FMath::RInterpTo(FRotator(0.f, R.Yaw, 0.f), FRotator(0.f, HeadingYaw, 0.f), DeltaSeconds, Rate).Yaw;
+			R.Pitch = FMath::FInterpTo(FRotator::NormalizeAxis(R.Pitch), -14.f, DeltaSeconds, 2.f);
+			Controller->SetControlRotation(R);
+		}
 	}
 
 	if (VisualRoot)

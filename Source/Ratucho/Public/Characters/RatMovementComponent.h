@@ -115,6 +115,11 @@ protected:
 
 private:
 	void PhysClimb(float DeltaTime, int32 Iterations);
+	/** Escalando e travado por um beiral (tampo que sai da parede): sobe para cima dele se houver lugar. */
+	bool TryOverhangMantle(const FVector& Loc, float R, float HH, const FVector& Facing, float CeilZ);
+	/** Escalando e travado embaixo de um beiral com parede na frente: sai de baixo e continua pela face de fora. */
+	bool TryStepOutUnderLip(const FVector& Loc, float R, float HH, const FVector& Facing);
+	float ClimbStallTime = 0.f;
 	AClimbVolume* FindClimbVolume() const;
 	bool ShouldEnterClimb(const AClimbVolume* Volume) const;
 	bool IsClimbableHit(const FHitResult& Hit) const;

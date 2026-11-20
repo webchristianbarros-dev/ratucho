@@ -241,13 +241,24 @@ bool URatMovementComponent::FindClimbableWall(FHitResult& OutHit) const
 	Dir = Dir.GetSafeNormal();
 	// Parede na altura do peito E acima (não é só um degrau/rodapé).
 	FHitResult Mid, High;
-	if (!TraceWall(Loc + FVector(0.f, 0.f, HH * 0.15f), Dir, R + ClimbReach, Mid) || !IsClimbableHit(Mid))
+	const bool bMid = TraceWall(Loc + FVector(0.f, 0.f, HH * 0.15f), Dir, R + ClimbReach, Mid);
+	const bool bHigh = TraceWall(Loc + FVector(0.f, 0.f, HH * 0.85f), Dir, R + ClimbReach + 10.f, High);
+	static const bool bDebug = FParse::Param(FCommandLine::Get(), TEXT("RatClimbDebug"));
+	if (bDebug && GFrameCounter % 15 == 0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[ClimbDbg] mid=%d(%s n=%s start=%d) high=%d(%s n=%s) R=%.0f HH=%.0f"),
+			bMid, *GetNameSafe(Mid.GetActor()), *Mid.ImpactNormal.ToCompactString(), Mid.bStartPenetrating,
+			bHigh, *GetNameSafe(High.GetActor()), *High.ImpactNormal.ToCompactString(), R, HH);
+	}
+	// A parede na altura da cabeça é o que importa (descarta rodapés e degraus). Embaixo pode haver vão:
+	// geladeira e fogão ficam em pezinhos, com a base arredondada.
+	if (!bHigh || !IsClimbableHit(High))
 	{
 		return false;
 	}
-	if (!TraceWall(Loc + FVector(0.f, 0.f, HH * 0.85f), Dir, R + ClimbReach + 10.f, High) || !IsClimbableHit(High))
+	if (!bMid || !IsClimbableHit(Mid))
 	{
-		return false;
+		Mid = High;
 	}
 	FVector N = Mid.ImpactNormal; N.Z = 0.f;
 	if (!N.Normalize() || FVector::DotProduct(Dir, -N) < ClimbEnterInputDot)
@@ -307,6 +318,12 @@ void URatMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSecond
 	{
 		ClimbCooldown = FMath::Max(0.f, ClimbCooldown - DeltaSeconds);
 		const bool bCanStart = (IsMovingOnGround() || (IsFalling() && Velocity.Z <= ClimbEnterMaxUpSpeed)) && ClimbCooldown <= 0.f;
+		static const bool bDebugState = FParse::Param(FCommandLine::Get(), TEXT("RatClimbDebug"));
+		if (bDebugState && GFrameCounter % 15 == 0)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[ClimbDbg] estado modo=%d chao=%d accel=%s cd=%.2f podeComecar=%d dir=%s"), (int32)MovementMode.GetValue(),
+				IsMovingOnGround(), *Acceleration.ToCompactString(), ClimbCooldown, bCanStart, *GetInputDirection2D().ToCompactString());
+		}
 		if (bCanStart)
 		{
 			// Escalada livre: qualquer superfície vertical não lisa à frente (móveis, pernas, prateleiras, paredes).
@@ -350,6 +367,66 @@ void URatMovementComponent::PhysCustom(float DeltaTime, int32 Iterations)
 	Super::PhysCustom(DeltaTime, Iterations);
 }
 
+bool URatMovementComponent::TryOverhangMantle(const FVector& Loc, float R, float HH, const FVector& Facing, float CeilZ)
+{
+	// procura o topo do beiral um pouco à frente (sobre o tampo) e coloca o rato em pé lá, se couber
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RatOverhang), false, CharacterOwner);
+	const FCollisionShape Cap = FCollisionShape::MakeCapsule(R, HH);
+	for (const float Ahead : { 20.f, 45.f, 75.f, 110.f })
+	{
+		const FVector Col = Loc + Facing * (R + Ahead);
+		const FVector Start(Col.X, Col.Y, CeilZ + 2.f * HH + 140.f);
+		const FVector End(Col.X, Col.Y, CeilZ - 5.f);
+		FHitResult Top;
+		if (!GetWorld()->SweepSingleByChannel(Top, Start, End, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(R * 0.5f), Params)
+			|| Top.bStartPenetrating || Top.ImpactNormal.Z < 0.7f || Top.ImpactPoint.Z < CeilZ - 2.f || Top.ImpactPoint.Z > CeilZ + 220.f)
+		{
+			continue;
+		}
+		const FVector Stand = Top.ImpactPoint + FVector(0.f, 0.f, HH + 3.f);
+		if (GetWorld()->OverlapBlockingTestByChannel(Stand, FQuat::Identity, ECC_Pawn, Cap, Params))
+		{
+			continue;
+		}
+		UpdatedComponent->SetWorldLocation(Stand, false, nullptr, ETeleportType::TeleportPhysics);
+		Velocity = Facing * 120.f;
+		return true;
+	}
+	return false;
+}
+
+bool URatMovementComponent::TryStepOutUnderLip(const FVector& Loc, float R, float HH, const FVector& Facing)
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RatLip), false, CharacterOwner);
+	const FCollisionShape Cap = FCollisionShape::MakeCapsule(R, HH);
+	const FVector Out = -Facing;
+	for (const float D : { 15.f, 30.f, 50.f, 80.f, 120.f })
+	{
+		const FVector P = Loc + Out * D;
+		FHitResult H;
+		// caminho para fora livre, espaço livre acima e uma parede escalável na frente, na altura da cabeça
+		if (GetWorld()->SweepSingleByChannel(H, Loc, P, FQuat::Identity, ECC_Pawn, Cap, Params))
+		{
+			return false;                                   // bateu em algo saindo: não tem como contornar
+		}
+		if (GetWorld()->SweepSingleByChannel(H, P, P + FVector(0.f, 0.f, HH + 20.f), FQuat::Identity, ECC_Pawn,
+			FCollisionShape::MakeSphere(R * 0.8f), Params))
+		{
+			continue;                                       // ainda debaixo do beiral
+		}
+		FHitResult Wall;
+		if (TraceWall(P + FVector(0.f, 0.f, HH * 0.9f), Facing, R + ClimbReach + 20.f, Wall) && IsClimbableHit(Wall))
+		{
+			UpdatedComponent->SetWorldLocation(P, false, nullptr, ETeleportType::TeleportPhysics);
+			FVector N = Wall.ImpactNormal; N.Z = 0.f;
+			if (N.Normalize()) { LastClimbNormal = N; }
+			ClimbStallTime = 0.f;
+			return true;
+		}
+	}
+	return false;
+}
+
 void URatMovementComponent::PhysClimb(float DeltaTime, int32 Iterations)
 {
 	if (DeltaTime < MIN_TICK_TIME)
@@ -365,8 +442,18 @@ void URatMovementComponent::PhysClimb(float DeltaTime, int32 Iterations)
 
 	// Procura a parede à frente (peito) e logo acima da cabeça (para saber se chegou na borda).
 	FHitResult Chest, Head, Feet;
-	const bool bChest = TraceWall(Loc, -LastClimbNormal, R + ClimbReach + 20.f, Chest) && IsClimbableHit(Chest);
+	bool bChest = TraceWall(Loc, -LastClimbNormal, R + ClimbReach + 20.f, Chest) && IsClimbableHit(Chest);
 	const bool bHead = TraceWall(Loc + FVector(0.f, 0.f, HH * 0.9f), -LastClimbNormal, R + ClimbReach + 20.f, Head) && IsClimbableHit(Head);
+	if (!bChest && bHead && Loc.Z - GetActorFeetLocation().Z < HH * 1.5f)
+	{
+		// vão embaixo (pezinhos da geladeira) logo no começo: segura pela parede da cabeça
+		FHitResult Floor;
+		FCollisionQueryParams P(SCENE_QUERY_STAT(RatClimbGap), false, CharacterOwner);
+		if (GetWorld()->LineTraceSingleByChannel(Floor, Loc, Loc - FVector(0.f, 0.f, HH + 60.f), ECC_Pawn, P))
+		{
+			Chest = Head; bChest = true;
+		}
+	}
 	const float UpIn = FVector::DotProduct(Dir, -LastClimbNormal);
 
 	if (!bChest || !bHead)
@@ -430,6 +517,20 @@ void URatMovementComponent::PhysClimb(float DeltaTime, int32 Iterations)
 			FCollisionShape::MakeSphere(R * 0.8f), Params))
 		{
 			Velocity.Z = 0.f;
+			// Beiral (tampo de balcão/mesa que sai da parede): segurando "subir", passa por cima dele
+			if (UpInput > 0.3f && TryOverhangMantle(Loc, R, HH, Facing, Ceil.ImpactPoint.Z))
+			{
+				ClimbCooldown = 0.35f;
+				SetMovementMode(MOVE_Walking);
+				StartNewPhysics(DeltaTime, Iterations);
+				return;
+			}
+			// Beiral com parede na frente dele (frente do armário sobre o rodapé, tampo grosso): sai de baixo
+			// e continua escalando pela face de fora
+			if (UpInput > 0.3f && TryStepOutUnderLip(Loc, R, HH, Facing))
+			{
+				return;
+			}
 		}
 	}
 
@@ -445,6 +546,18 @@ void URatMovementComponent::PhysClimb(float DeltaTime, int32 Iterations)
 	if (Hit.IsValidBlockingHit())
 	{
 		SlideAlongSurface(Delta, 1.f - Hit.Time, Hit.Normal, Hit, true);
+	}
+
+	// Empurrando e sem sair do lugar por muito tempo (preso num canto/beiral sem saída): solta da parede
+	const float Moved = (UpdatedComponent->GetComponentLocation() - Loc).Size();
+	const bool bPushing = FMath::Abs(UpInput) > 0.3f || FMath::Abs(SideInput) > 0.3f;
+	ClimbStallTime = (bPushing && Moved < 15.f * DeltaTime) ? ClimbStallTime + DeltaTime : 0.f;
+	if (ClimbStallTime > 1.5f)
+	{
+		ClimbStallTime = 0.f;
+		Velocity = LastClimbNormal * 160.f;
+		ClimbCooldown = 1.2f;
+		SetMovementMode(MOVE_Falling);
 	}
 }
 

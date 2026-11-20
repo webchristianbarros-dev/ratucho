@@ -168,6 +168,109 @@ namespace
 			}
 			Volume = 0.5f; return true;
 		}
+		case ERatSfx::FirePistol:
+		{
+			// "pew!" de desenho: estalo + tom que despenca, com um eco curtinho
+			const int32 N = Make(0.26f); float Ph = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float T = static_cast<float>(i) / SampleRate;
+				const float A = static_cast<float>(i) / N;
+				Ph += 2.f * PI * FMath::Lerp(1900.f, 380.f, FMath::Min(1.f, T / 0.13f)) / SampleRate;
+				const float Body = (0.6f * FMath::Sin(Ph) + 0.4f * Square(Ph)) * FMath::Exp(-T * 18.f);
+				const float Click = Rng.FRandRange(-1.f, 1.f) * FMath::Exp(-T * 160.f);
+				Out[i] = 0.8f * Body + 0.7f * Click;
+				if (i >= SampleRate * 0.07f) { Out[i] += 0.3f * Out[i - static_cast<int32>(SampleRate * 0.07f)]; }
+				Out[i] *= FMath::Min(1.f, (1.f - A) / 0.15f);
+			}
+			Volume = 0.75f; return true;
+		}
+		case ERatSfx::FireRifle:
+		{
+			// estalo seco + baque grave + eco na cozinha
+			const int32 N = Make(0.7f); float Ph = 0.f; float Lp = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float T = static_cast<float>(i) / SampleRate;
+				Ph += 2.f * PI * FMath::Lerp(150.f, 55.f, FMath::Min(1.f, T / 0.25f)) / SampleRate;
+				const float Nz = Rng.FRandRange(-1.f, 1.f);
+				Lp += (Nz - Lp) * 0.35f;                                  // ruído mais encorpado
+				float S = 1.2f * Nz * FMath::Exp(-T * 90.f) + 0.9f * Lp * FMath::Exp(-T * 22.f) + 0.8f * FMath::Sin(Ph) * FMath::Exp(-T * 9.f);
+				const int32 E1 = static_cast<int32>(SampleRate * 0.11f), E2 = static_cast<int32>(SampleRate * 0.23f);
+				if (i >= E1) { S += 0.32f * Out[i - E1]; }
+				if (i >= E2) { S += 0.18f * Out[i - E2]; }
+				Out[i] = FMath::Clamp(S, -1.4f, 1.4f) * 0.75f;
+			}
+			Volume = 0.95f; return true;
+		}
+		case ERatSfx::FireKetchup:
+		{
+			// "blop-tum": bolha que sobe + baque do canhão + respingo
+			const int32 N = Make(0.45f); float Ph = 0.f, Ph2 = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float T = static_cast<float>(i) / SampleRate;
+				Ph += 2.f * PI * (FMath::Lerp(160.f, 520.f, FMath::Min(1.f, T / 0.09f)) * (1.f + 0.15f * FMath::Sin(T * 2.f * PI * 38.f))) / SampleRate;
+				Ph2 += 2.f * PI * FMath::Lerp(90.f, 40.f, FMath::Min(1.f, T / 0.3f)) / SampleRate;
+				const float Blop = FMath::Sin(Ph) * FMath::Exp(-T * 20.f);
+				const float Thump = FMath::Sin(Ph2) * FMath::Exp(-T * 8.f);
+				const float Splat = Rng.FRandRange(-1.f, 1.f) * FMath::Exp(-FMath::Abs(T - 0.05f) * 40.f) * 0.5f;
+				Out[i] = 0.7f * Blop + 0.9f * Thump + Splat;
+			}
+			Volume = 0.8f; return true;
+		}
+		case ERatSfx::FireGoo:
+		{
+			// "splurt": ruído molhado que oscila (bolhas) e sobe
+			const int32 N = Make(0.2f); float Ph = 0.f, Lp = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float T = static_cast<float>(i) / SampleRate;
+				const float A = static_cast<float>(i) / N;
+				Ph += 2.f * PI * FMath::Lerp(260.f, 720.f, A) / SampleRate;
+				const float Nz = Rng.FRandRange(-1.f, 1.f);
+				Lp += (Nz - Lp) * (0.15f + 0.35f * (0.5f + 0.5f * FMath::Sin(T * 2.f * PI * 55.f)));
+				Out[i] = (0.55f * FMath::Sin(Ph + 3.f * Lp) + 0.8f * Lp) * FMath::Min(1.f, A / 0.05f) * FMath::Square(1.f - A);
+			}
+			Volume = 0.7f; return true;
+		}
+		case ERatSfx::Death:
+		{
+			// morte de desenho animado, bem doida: "iiih!" -> apito descendo com tremedeira -> "boooing" -> "pop!"
+			const float D1 = 0.22f, D2 = 0.55f, D3 = 0.42f, D4 = 0.12f;
+			const int32 N = Make(D1 + D2 + D3 + D4); float Ph = 0.f, Ph2 = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float T = static_cast<float>(i) / SampleRate;
+				float S = 0.f;
+				if (T < D1)
+				{
+					const float A = T / D1;   // guincho que sobe (o rato leva o susto)
+					Ph += 2.f * PI * FMath::Lerp(900.f, 2300.f, A * A) * (1.f + 0.06f * FMath::Sin(T * 2.f * PI * 28.f)) / SampleRate;
+					S = (0.6f * FMath::Sin(Ph) + 0.25f * FMath::Sin(2.f * Ph)) * FMath::Min(1.f, A / 0.1f);
+				}
+				else if (T < D1 + D2)
+				{
+					const float A = (T - D1) / D2;   // apito de êmbolo despencando, tremendo
+					Ph += 2.f * PI * FMath::Lerp(2000.f, 260.f, A) * (1.f + 0.09f * FMath::Sin(A * 2.f * PI * 11.f)) / SampleRate;
+					S = 0.62f * FMath::Sin(Ph) * (1.f - 0.3f * A);
+				}
+				else if (T < D1 + D2 + D3)
+				{
+					const float A = (T - D1 - D2) / D3;   // mola: "boooing" com a altura balançando
+					Ph2 += 2.f * PI * (110.f * (1.f + 0.45f * FMath::Sin(A * 2.f * PI * 9.f) * (1.f - A))) / SampleRate;
+					S = (0.55f * FMath::Sin(Ph2) + 0.35f * Square(Ph2) * 0.5f) * FMath::Exp(-A * 2.5f);
+				}
+				else
+				{
+					const float A = (T - D1 - D2 - D3) / D4;   // "pop" com brilho
+					Ph += 2.f * PI * 2600.f / SampleRate;
+					S = (0.7f * Rng.FRandRange(-1.f, 1.f) * FMath::Exp(-A * 18.f) + 0.35f * FMath::Sin(Ph) * FMath::Exp(-A * 6.f));
+				}
+				Out[i] = S;
+			}
+			Volume = 0.7f; return true;
+		}
 		default:
 			return false;
 		}

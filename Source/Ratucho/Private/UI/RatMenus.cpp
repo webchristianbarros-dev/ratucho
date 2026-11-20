@@ -832,9 +832,12 @@ TSharedRef<SWidget> SRatMainMenu::BuildLoading()
 						]
 						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
 						[
-							SNew(STextBlock).Font(RatMenu::Font(24, 2.f, "Bold")).ColorAndOpacity(FSlateColor(RatMenu::Cream))
-							.Justification(ETextJustify::Center).AutoWrapText(true)
-							.Text_Lambda([this]() { return RatMenu::Tips()[TipIndex]; })
+							SNew(SBox).WidthOverride(620.f)   // miolo escuro da placa: sem largura fixa o texto não quebra e sai pela borda
+							[
+								SNew(STextBlock).Font(RatMenu::Font(21, 2.f, "Bold")).ColorAndOpacity(FSlateColor(RatMenu::Cream))
+								.Justification(ETextJustify::Center).AutoWrapText(true)
+								.Text_Lambda([this]() { return RatMenu::Tips()[TipIndex]; })
+							]
 						]
 					]
 				]

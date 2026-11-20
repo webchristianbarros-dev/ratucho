@@ -9,6 +9,8 @@
 #include "Characters/RatMovementComponent.h"
 #include "Combat/RatWeaponComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/GameViewportClient.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -428,6 +430,68 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		{
 			Rat->CameraBoom->TargetArmLength = 330.f;
 		}
+	}
+	// 16 = teste de escalada: coloca o rato de frente para cada móvel grande (vindo do meio da sala), empurra para
+	// frente por 8 s e registra a maior altura alcançada em cada um.
+	if (AutoMoveMode == 16)
+	{
+		if (!HasAuthority())
+		{
+			return;
+		}
+		static TArray<TWeakObjectPtr<AActor>> Pieces;
+		static int32 PieceIdx = -1;
+		static float PieceTime = 0.f, BaseZ = 0.f, MaxZ = 0.f;
+		static bool bEverClimbed = false;
+		static FVector PushDir = FVector::ForwardVector;
+		if (PieceIdx < 0)
+		{
+			Pieces.Reset();
+			static const TCHAR* Wanted[] = { TEXT("Fridge"), TEXT("Stove"), TEXT("SinkCounter"), TEXT("LowShelf"), TEXT("Island"), TEXT("DiningSet"),
+				TEXT("BarrelCrate"), TEXT("Crate"), TEXT("Cart"), TEXT("TrashCan"), TEXT("Stool") };
+			for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+			{
+				const UStaticMesh* M = It->GetStaticMeshComponent() ? It->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+				const FString N = GetNameSafe(M);
+				for (const TCHAR* W : Wanted)
+				{
+					if (N.Equals(FString(TEXT("SM_RZ_")) + W)) { Pieces.Add(*It); break; }
+				}
+			}
+			PieceIdx = 0; PieceTime = 999.f;
+			UE_LOG(LogRatucho, Display, TEXT("[ClimbTest] %d móveis"), Pieces.Num());
+		}
+		PieceTime += DeltaTime;
+		if (PieceTime > 8.f)
+		{
+			if (PieceTime < 900.f && Pieces.IsValidIndex(PieceIdx - 1) && Pieces[PieceIdx - 1].IsValid())
+			{
+				UE_LOG(LogRatucho, Display, TEXT("[ClimbTest] %s: subiu %.0f cm (escalou=%d)"),
+					*GetNameSafe(Pieces[PieceIdx - 1]->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh()), MaxZ - BaseZ, bEverClimbed ? 1 : 0);
+			}
+			if (!Pieces.IsValidIndex(PieceIdx))
+			{
+				AutoMoveMode = 0;
+				UE_LOG(LogRatucho, Display, TEXT("[ClimbTest] fim"));
+				return;
+			}
+			const FBox B = Pieces[PieceIdx]->GetComponentsBoundingBox();
+			const FVector C = B.GetCenter(), E = B.GetExtent();
+			// vem do lado virado para o meio da sala, pelo eixo dominante
+			const FVector ToMid = -C;
+			FVector Side = FMath::Abs(ToMid.X) > FMath::Abs(ToMid.Y) ? FVector(FMath::Sign(ToMid.X), 0.f, 0.f) : FVector(0.f, FMath::Sign(ToMid.Y), 0.f);
+			const FVector Start = FVector(C.X, C.Y, 80.f) + Side * ((Side.X != 0.f ? E.X : E.Y) + 90.f);
+			Rat->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
+			Rat->GetRatMovement()->SetMovementMode(MOVE_Falling);
+			PushDir = -Side;
+			SetControlRotation(FRotator(-10.f, PushDir.Rotation().Yaw + 35.f, 0.f));
+			PieceTime = 0.f; BaseZ = Start.Z; MaxZ = Start.Z; bEverClimbed = false;
+			++PieceIdx;
+		}
+		Rat->AddMovementInput(PushDir, 1.f);
+		MaxZ = FMath::Max(MaxZ, Rat->GetActorLocation().Z);
+		bEverClimbed |= Rat->GetRatMovement()->IsClimbing();
+		return;
 	}
 	// Modos de vitrine (câmera de lado, para capturas de teste):
 	// 4 = só caminhada em círculo, 5 = só corrida de 4 patas em círculo, 6 = vai reto para +X (escalar o móvel).

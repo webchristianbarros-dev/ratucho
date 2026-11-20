@@ -145,6 +145,7 @@ protected:
 	UFUNCTION(Server, Reliable) void ServerSetAiming(bool bOn);
 	UPROPERTY(Replicated) bool bAiming = false;
 	float AimBlend = 0.f;
+	double LastLookInputTime = -100.0;   // câmera do veículo só volta para trás com o mouse parado
 	float DefaultFOV = 90.f;
 	float DefaultArm = 200.f;
 	UFUNCTION(Server, Unreliable) void ServerDriveInput(FVector2D Input);

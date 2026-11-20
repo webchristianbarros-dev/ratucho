@@ -752,7 +752,18 @@ def _sleeve_colors(items):
             SLEEVE_COLOR[it] = list(np.median(band[:, :3], axis=0)) + [1.0] if len(band) else None
 
 
-def bake_paint(rats=RATS, items=None, size=1024, margin=6, sleeves_only=True):
+def _fill_color(it):
+    """Cor dominante da roupa (frente, só onde é pano, sem brilho nem sombra)."""
+    F = _load_px(os.path.join(WORKIMG, it + "_F.png")).reshape(-1, 4)
+    F = F[F[:, 3] > 0.6]
+    if not len(F):
+        return [0.5, 0.5, 0.5, 1.0]
+    lum = F[:, :3] @ np.array([0.3, 0.6, 0.1], dtype=np.float32)
+    F = F[(lum > np.percentile(lum, 15)) & (lum < np.percentile(lum, 85))]
+    return [float(x) for x in np.median(F[:, :3], axis=0)] + [1.0]
+
+
+def bake_paint(rats=RATS, items=None, size=1024, margin=6, sleeves_only=True, fill=False):
     """Pinta cada roupa na UV do rato com o bake da Cycles (a GPU rasteriza todos os texels, sem buracos).
     Para cada roupa: uma UV extra "GarmentUV" (projeção de frente/costas do próprio corpo na imagem da roupa) e
     um atributo "ClothMask" (R = coberto, G = manga). Dois bakes de emissão: cor e alfa.
@@ -799,7 +810,7 @@ def bake_paint(rats=RATS, items=None, size=1024, margin=6, sleeves_only=True):
             fset = np.zeros(len(me.polygons), dtype=bool); fset[faces] = True
             is_arm = np.array([sum(1 for i in p.vertices if (dom[i] or "").startswith(("upperarm", "lowerarm"))) * 2 >= len(p.vertices)
                                for p in me.polygons]) & fset
-            if sleeves_only:                                  # o corpo agora é a roupa 3D: na pele só as mangas
+            if sleeves_only and not fill:                     # o corpo agora é a roupa 3D: na pele só as mangas
                 fset = is_arm.copy()
             body = fset & ~is_arm
             bv = np.unique(np.concatenate([np.array(me.polygons[f].vertices) for f in np.nonzero(body)[0]])) if body.any() else np.arange(len(co))
@@ -827,11 +838,20 @@ def bake_paint(rats=RATS, items=None, size=1024, margin=6, sleeves_only=True):
             sep = nt.nodes.new("ShaderNodeSeparateColor"); nt.links.new(at.outputs["Color"], sep.inputs["Color"])
             sc_col = SLEEVE_COLOR.get(it) or [0.5, 0.5, 0.5, 1]
             mixc = nt.nodes.new("ShaderNodeMix"); mixc.data_type = "RGBA"
-            nt.links.new(sep.outputs[1], mixc.inputs["Factor"]); nt.links.new(tx.outputs["Color"], mixc.inputs[6])
+            nt.links.new(sep.outputs[1], mixc.inputs["Factor"])
+            if fill:
+                # "forro": a pele embaixo da roupa 3D na cor lisa dela (onde o corpo escapa pelas bordas aparece pano, não pelo)
+                mixc.inputs[6].default_value = _fill_color(it)
+            else:
+                nt.links.new(tx.outputs["Color"], mixc.inputs[6])
             mixc.inputs[7].default_value = sc_col
             # alfa: coberto * (manga ? 1 : alfa da roupa)
             mxa = nt.nodes.new("ShaderNodeMix"); mxa.data_type = "FLOAT"
-            nt.links.new(sep.outputs[1], mxa.inputs["Factor"]); nt.links.new(tx.outputs["Alpha"], mxa.inputs[2]); mxa.inputs[3].default_value = 1.0
+            nt.links.new(sep.outputs[1], mxa.inputs["Factor"]); mxa.inputs[3].default_value = 1.0
+            if fill:
+                mxa.inputs[2].default_value = 1.0
+            else:
+                nt.links.new(tx.outputs["Alpha"], mxa.inputs[2])
             mul = nt.nodes.new("ShaderNodeMath"); mul.operation = "MULTIPLY"
             nt.links.new(mxa.outputs[0], mul.inputs[0]); nt.links.new(sep.outputs[0], mul.inputs[1])
             target = nt.nodes.new("ShaderNodeTexImage")

@@ -127,6 +127,8 @@ def set_cloth_materials(names=None, mi=None):
 import os as _os
 if _os.environ.get("RAT_CLOTH_STEP") == "materials":
     set_cloth_materials()
+elif _os.environ.get("RAT_CLOTH_STEP") == "textures":
+    import_textures()
 else:
     import_textures()
     reparent(make_master())
