@@ -9,6 +9,8 @@
 #include "EngineUtils.h"
 #include "Game/RatuchoGameState.h"
 #include "Gameplay/Cheese.h"
+#include "Misc/CommandLine.h"
+#include "NavigationSystem.h"
 #include "Gameplay/RatVehicle.h"
 #include "Kismet/GameplayStatics.h"
 #include "Player/RatPlayerController.h"
@@ -172,6 +174,17 @@ APawn* ARatuchoGameMode::SpawnDefaultPawnAtTransform_Implementation(AController*
 {
 	// Pontos de spawn ficam no chão: sobe o pawn pela meia-altura da cápsula (+ folga).
 	FTransform T = SpawnTransform;
+	// ponto de spawn fora da malha de navegação (encostado num móvel): vai para o ponto andável mais perto,
+	// senão o bot nasce preso e o jogador nasce encalhado
+	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		FNavLocation OnNav;
+		if (Nav->ProjectPointToNavigation(T.GetLocation(), OnNav, FVector(350.f, 350.f, 150.f))
+			&& FVector::Dist2D(OnNav.Location, T.GetLocation()) > 20.f)
+		{
+			T.SetLocation(FVector(OnNav.Location.X, OnNav.Location.Y, T.GetLocation().Z));
+		}
+	}
 	T.AddToTranslation(FVector(0.f, 0.f, 40.f));
 	FActorSpawnParameters Params;
 	Params.Instigator = GetInstigator();
@@ -556,6 +569,12 @@ void ARatuchoGameMode::SpawnCheese()
 	{
 		Loc = SP->GetActorLocation();
 		UE_LOG(LogRatucho, Warning, TEXT("Mapa sem CheeseSpawnPoint; usando um ponto de rato."));
+	}
+	FString At;   // testes: -RatCheeseAt=X,Y
+	if (FParse::Value(FCommandLine::Get(), TEXT("RatCheeseAt="), At, false))
+	{
+		FString Xs, Ys;
+		if (At.Split(TEXT(","), &Xs, &Ys)) { Loc = FVector(FCString::Atof(*Xs), FCString::Atof(*Ys), 30.f); }
 	}
 
 	FActorSpawnParameters Params;

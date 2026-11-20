@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Game/RatuchoGameState.h"
+#include "Gameplay/Cheese.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "Net/UnrealNetwork.h"
@@ -538,7 +539,7 @@ float ARatCat::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, A
 		UE_LOG(LogRatucho, Display, TEXT("[Cat] assustado com os tiros, fugindo"));
 		MulticastCatSound(static_cast<uint8>(ERatSfx::CatHiss));
 	}
-	else if (Shooter && State != ERatCatState::Scared && !IsHunting() && IsCatchable(Shooter))
+	else if (Shooter && State != ERatCatState::Scared && !IsHunting() && IsCatchable(Shooter) && GetWorld()->GetTimeSeconds() >= NextHuntAllowed)
 	{
 		// levou um tiro: vira e vai atrás de quem atirou
 		Prey = Shooter;
@@ -560,8 +561,8 @@ void ARatCat::CatchRats()
 			Rat->KillByCat();
 			MulticastCatSound(static_cast<uint8>(ERatSfx::CatMeow));   // miado satisfeito
 			Prey.Reset();
-			NextHuntAllowed = GetWorld()->GetTimeSeconds() + 6.0;
-			SetState(ERatCatState::Rest, FMath::FRandRange(4.f, 6.f)); // senta satisfeito por um tempo
+			NextHuntAllowed = GetWorld()->GetTimeSeconds() + 11.0;   // comeu um: dá um tempo para os outros
+			SetState(ERatCatState::Rest, FMath::FRandRange(6.f, 9.f)); // senta satisfeito por um tempo
 			SetPose(ERatCatPose::Sit);
 			return;
 		}
@@ -584,6 +585,13 @@ void ARatCat::Think(float Dt)
 		}
 		return;
 	}
+
+	// rodada começou: 10 s de trégua (ninguém é pego logo ao nascer)
+	if (bLive && !bWasLive)
+	{
+		NextHuntAllowed = FMath::Max(NextHuntAllowed, Now + 10.0);
+	}
+	bWasLive = bLive;
 
 	// percepção (não interrompe o bote nem a fuga)
 	if (bLive && Now >= NextHuntAllowed && (State == ERatCatState::Patrol || State == ERatCatState::Rest))
@@ -627,6 +635,12 @@ void ARatCat::Think(float Dt)
 			for (int32 Try = 0; Try < 12 && Nodes.Num(); ++Try)
 			{
 				const FVector P = Nodes[FMath::RandRange(0, Nodes.Num() - 1)].P;
+				// não fica rondando o queijo livre (senão ninguém consegue pegá-lo)
+				const ACheese* FreeCheese = (GS && GS->Cheese && GS->Cheese->IsFree()) ? GS->Cheese.Get() : nullptr;
+				if (FreeCheese && Try < 10 && FVector::DistXY(P, FreeCheese->GetActorLocation()) < 900.f)
+				{
+					continue;
+				}
 				if (FVector::DistXY(P, GetActorLocation()) > 1200.f)
 				{
 					SetGoal(P);

@@ -290,9 +290,76 @@ FVector ACheese::EnsureReachable(const FVector& P) const
 	const bool bOnNav = Nav->ProjectPointToNavigation(P, OnNav, FVector(90.f, 90.f, 160.f));
 	UNavigationPath* Path = Nav->FindPathToLocationSynchronously(World, Anchor, bOnNav ? OnNav.Location : P);
 	const bool bReach = bOnNav && Path && Path->IsValid() && !Path->IsPartial();
-	if (bReach || !bLowCeiling)
+	// Teto bem baixo (embaixo da pia/fogão/armário): a malha de navegação entra no vão, mas o rato não cabe.
+	// Fechado dentro de um móvel (colisão por triângulos: de dentro, os traços não acertam nada): vindo de fora,
+	// do lado do meio da sala, um rato bate numa parede antes de chegar ao queijo -> leva para fora dessa face
+	{
+		const FVector ToMid = FVector(-P.X, -P.Y, 0.f).GetSafeNormal();
+		if (!ToMid.IsNearlyZero())
+		{
+			const FVector Outer = P + ToMid * 600.f + FVector(0.f, 0.f, 40.f);
+			FHitResult Wall;
+			if (World->SweepSingleByChannel(Wall, Outer, P + FVector(0.f, 0.f, 40.f), FQuat::Identity, ECC_WorldStatic,
+				FCollisionShape::MakeCapsule(26.f, 30.f), Q) && !Wall.bStartPenetrating && Wall.Distance < 560.f)
+			{
+				FVector Out = Wall.Location + ToMid * 50.f;
+				FNavLocation OutNav;
+				if (Nav->ProjectPointToNavigation(Out, OutNav, FVector(150.f, 150.f, 200.f)))
+				{
+					Out = OutNav.Location;
+				}
+				FHitResult Floor;
+				if (World->LineTraceSingleByChannel(Floor, Out + FVector(0.f, 0.f, 80.f), Out - FVector(0.f, 0.f, 300.f), ECC_WorldStatic, Q))
+				{
+					Out = Floor.ImpactPoint + FVector(0.f, 0.f, Collision->GetScaledSphereRadius() + 2.f);
+				}
+				UE_LOG(LogRatucho, Display, TEXT("[Cheese] fechado dentro de móvel em %s; levado para fora em %s"), *P.ToCompactString(), *Out.ToCompactString());
+				return Out;
+			}
+		}
+	}
+	bool bTooLow = bLowCeiling && Up.ImpactPoint.Z - P.Z < 110.f;
+	// dentro do volume de um móvel o traço de baixo para cima não acerta nada: confere de cima para baixo
+	// (um "telhado" logo acima) e se um rato caberia ali
+	FHitResult Roof;
+	if (World->LineTraceSingleByChannel(Roof, P + FVector(0.f, 0.f, 1500.f), P + FVector(0.f, 0.f, 15.f), ECC_WorldStatic, Q)
+		&& Roof.ImpactPoint.Z - P.Z > 15.f && Roof.ImpactPoint.Z - P.Z < 250.f)
+	{
+		bTooLow = true;
+	}
+	if (World->OverlapBlockingTestByChannel(P + FVector(0.f, 0.f, 45.f), FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeCapsule(26.f, 30.f), Q))
+	{
+		bTooLow = true;
+	}
+	if (!bTooLow && (bReach || !bLowCeiling))
 	{
 		return P;
+	}
+	// procura o chão aberto mais perto (andável e com espaço livre acima) em anéis em volta
+	for (float Rad = 120.f; Rad <= 1200.f; Rad += 120.f)
+	{
+		for (int32 A = 0; A < 16; ++A)
+		{
+			const FVector Dir(FMath::Cos(A * PI / 8.f), FMath::Sin(A * PI / 8.f), 0.f);
+			FNavLocation Cand;
+			if (!Nav->ProjectPointToNavigation(P + Dir * Rad, Cand, FVector(60.f, 60.f, 200.f)))
+			{
+				continue;
+			}
+			FHitResult Above;
+			if (World->LineTraceSingleByChannel(Above, Cand.Location + FVector(0.f, 0.f, 20.f), Cand.Location + FVector(0.f, 0.f, 260.f), ECC_WorldStatic, Q))
+			{
+				continue;
+			}
+			UNavigationPath* CandPath = Nav->FindPathToLocationSynchronously(World, Anchor, Cand.Location);
+			if (!CandPath || !CandPath->IsValid() || CandPath->IsPartial())
+			{
+				continue;
+			}
+			const FVector Out = Cand.Location + FVector(0.f, 0.f, Collision->GetScaledSphereRadius() + 2.f);
+			UE_LOG(LogRatucho, Display, TEXT("[Cheese] embaixo de móvel em %s; levado para o chão aberto em %s"), *P.ToCompactString(), *Out.ToCompactString());
+			return Out;
+		}
 	}
 	FVector Out = LastSafeLocation.IsNearlyZero() ? Anchor : LastSafeLocation;
 	if (Path && Path->PathPoints.Num() > 0)

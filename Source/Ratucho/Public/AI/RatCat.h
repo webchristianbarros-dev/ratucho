@@ -127,6 +127,7 @@ private:
 	double ChaseStarted = 0.0;
 	/** Depois de uma caçada (pegando ou não) o gato espera um pouco antes de caçar de novo. */
 	double NextHuntAllowed = 0.0;
+	bool bWasLive = false;   // começo de rodada: o gato espera um pouco antes de caçar
 	double NextRepath = 0.0;
 	TArray<FVector> Path;
 	FVector Goal = FVector::ZeroVector;

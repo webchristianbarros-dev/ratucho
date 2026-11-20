@@ -325,7 +325,8 @@ void ARatBotController::ExecuteGoal(ARatCharacter* Target)
 	for (const ARatCat* Cat : TActorRange<ARatCat>(GetWorld()))
 	{
 		const float D = FVector::Dist2D(Cat->GetActorLocation(), Self->GetActorLocation());
-		if ((Cat->IsHunting() && (Cat->GetPrey() == Self ? D < 2400.f : D < 900.f)) || D < 500.f)
+		// calmo (andando/sentado/dormindo) só assusta bem de perto: senão ninguém chegava perto do queijo
+		if ((Cat->IsHunting() && (Cat->GetPrey() == Self ? D < 2400.f : D < 900.f)) || D < 350.f)
 		{
 			if (Now > CatFleeUntil)
 			{
