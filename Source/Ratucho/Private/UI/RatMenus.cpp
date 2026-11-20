@@ -371,8 +371,14 @@ TSharedRef<SWidget> SRatMainMenu::ImageButton(const FString& Tex, const FVector2
 		.ButtonStyle(&RatMenu::NoStyle())
 		.ContentPadding(FMargin(0.f))
 		.HAlign(HAlign_Fill).VAlign(VAlign_Fill)
-		.OnClicked_Lambda([OnClick]()
+		.OnClicked_Lambda([this, OnClick]()
 		{
+			// logo após trocar de tela, ignora o clique: o clique de "CLIQUE PARA COMEÇAR" caía no botão
+			// "PARTIDA DE AMIGO" (mesmo lugar da tela) e abria o "ENTRAR NA PARTIDA" por engano
+			if (PageTime < 0.35)
+			{
+				return FReply::Handled();
+			}
 			RatSfx::PlayCue(nullptr, ERatSfx::UiClick);
 			if (OnClick) { OnClick(); }
 			return FReply::Handled();
