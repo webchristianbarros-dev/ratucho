@@ -234,17 +234,42 @@ def build_scarf(name, src, rat, H):
     return out
 
 
-def fit_and_export(render_layers=True, only=None):
+NEW_DIR = os.path.join(CHAR, "RatNew")
+
+
+def measure_head_new(o):
+    """Ratos novos (rat_model.py): cabeça redonda centrada em x=0, olhos em z~0,55, pescoço em z~0,40."""
+    P = [v.co.copy() for v in o.data.vertices]
+    col = sorted(p.z for p in P if abs(p.x) < 0.03 and abs(p.y) < 0.05 and p.z > 0.5)
+    ztop = col[-1] if col else 0.7
+    eyes = [p for p in P if abs(p.x) < 0.1 and 0.52 <= p.z <= 0.58]
+    yfront = min(p.y for p in eyes)
+    neck = [p for p in P if 0.39 <= p.z <= 0.42]
+    nx = (min(p.x for p in neck) + max(p.x for p in neck)) / 2
+    ny = (min(p.y for p in neck) + max(p.y for p in neck)) / 2
+    return {"cx": 0.0, "cy": -0.005, "ztop": ztop, "yfront": yfront, "zeye": 0.548, "nx": nx, "ny": ny, "zneck": 0.385}
+
+
+def fit_and_export(render_layers=True, only=None, new_rats=False):
     os.makedirs(FBX, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=os.path.join(ENV, "Acc_Items.blend"))
     items = {o.name[4:]: o for o in bpy.data.objects if o.name.startswith("Acc_")}
     _drop_small_islands(items["GreenCap"])
-    # traz os ratos do arquivo base
-    with bpy.data.libraries.load(os.path.join(CHAR, "Ratazana_Base.blend")) as (src, dst):
-        dst.objects = [n for n in src.objects if n in RATS]
-    for o in dst.objects:
-        bpy.context.scene.collection.objects.link(o)
-    heads = {r: measure_head(bpy.data.objects[r]) for r in RATS}
+    if new_rats:
+        # ratos novos (rat_model.py): cada um no seu .blend, na origem, em pose de referência
+        for r in RATS:
+            with bpy.data.libraries.load(os.path.join(NEW_DIR, r + ".blend")) as (src, dst):
+                dst.objects = ["SK_RatNew_" + r]
+            o = dst.objects[0]; bpy.context.scene.collection.objects.link(o)
+            o.modifiers.clear(); o.parent = None; o.name = r
+        heads = {r: measure_head_new(bpy.data.objects[r]) for r in RATS}
+    else:
+        # traz os ratos do arquivo base
+        with bpy.data.libraries.load(os.path.join(CHAR, "Ratazana_Base.blend")) as (src, dst):
+            dst.objects = [n for n in src.objects if n in RATS]
+        for o in dst.objects:
+            bpy.context.scene.collection.objects.link(o)
+        heads = {r: measure_head(bpy.data.objects[r]) for r in RATS}
     placed = {}
     for r in RATS:
         rat = bpy.data.objects[r]

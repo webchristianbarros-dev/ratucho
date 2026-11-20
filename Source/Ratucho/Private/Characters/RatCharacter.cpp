@@ -82,9 +82,9 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 	Puppet->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 	// Rato do Tripo convertido para o nosso esqueleto (mesmos nomes de ossos); cai para o rato antigo se faltar.
 	// RATAZANA: personagens próprios (Pedrinho, Nina, Juno), mesmo esqueleto; cada um com sua malha e material.
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkPedrinho(TEXT("/Game/Ratucho/Characters/Ratazana/SK_Pedrinho.SK_Pedrinho"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/Ratazana/SK_Nina.SK_Nina"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/Ratazana/SK_Juno.SK_Juno"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkPedrinho(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Pedrinho.SK_RatNew_Pedrinho"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Nina.SK_RatNew_Nina"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Juno.SK_RatNew_Juno"));
 	CharacterMeshes = { SkPedrinho.Object, SkNina.Object, SkJuno.Object };
 	if (SkPedrinho.Succeeded())
 	{

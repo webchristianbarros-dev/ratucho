@@ -39,9 +39,9 @@ ARatMenuStage::ARatMenuStage()
 	Puppet->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));   // malha olha para +Y; o ator para +X (igual ao rato do jogo)
 	Puppet->SetCastShadow(true);
 
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkPedrinho(TEXT("/Game/Ratucho/Characters/Ratazana/SK_Pedrinho.SK_Pedrinho"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/Ratazana/SK_Nina.SK_Nina"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/Ratazana/SK_Juno.SK_Juno"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkPedrinho(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Pedrinho.SK_RatNew_Pedrinho"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Nina.SK_RatNew_Nina"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Juno.SK_RatNew_Juno"));
 	CharacterMeshes = { SkPedrinho.Object, SkNina.Object, SkJuno.Object };
 	if (SkPedrinho.Succeeded()) { Puppet->SetSkinnedAssetAndUpdate(SkPedrinho.Object); }
 
@@ -165,7 +165,7 @@ void ARatMenuStage::BeginPlay()
 				{
 					const FString Path = S < 3
 						? FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Accessories/SM_Acc_%s_%s.SM_Acc_%s_%s"), Cat[i].Id, *Rat, Cat[i].Id, *Rat)
-						: FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Garments/SK_Garment_%s_%s.SK_Garment_%s_%s"), Cat[i].Id, *Rat, Cat[i].Id, *Rat);
+						: FString::Printf(TEXT("/Game/Ratucho/Characters/RatNew/Garments/SK_GarmentNew_%s_%s.SK_GarmentNew_%s_%s"), Cat[i].Id, *Rat, Cat[i].Id, *Rat);
 					if (UObject* O = LoadObject<UObject>(nullptr, *Path)) { Preloaded.Add(O); }
 					if (S >= 3)
 					{

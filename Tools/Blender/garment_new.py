@@ -1,0 +1,204 @@
+"""RATAZANA — roupas para os ratos novos (rat_model.py), feitas do próprio corpo do rato.
+
+Cada roupa é um pedaço da pele do rato (tronco + braços nas de cima; quadril + pernas nas de baixo), levantado
+alguns milímetros e com espessura: veste certinho, não atravessa o corpo e deforma com os mesmos pesos.
+A imagem da roupa (frente/costas, das renders da folha de roupas) é projetada nela; onde a roupa não tem pano
+(colete aberto, short curto) a malha é cortada.
+
+Uso: exec(open(r".../garment_new.py").read()); build_garments("Pedrinho")  -> FBX/RatNew/Garments/SK_GarmentNew_<Item>_<Rato>.fbx
+"""
+import bpy, bmesh, os, math
+import numpy as np
+from mathutils import Vector
+
+ROOT = r"C:\Users\Chris\Documents\GitHub\ratucho\SourceArt"
+NEW_DIR = os.path.join(ROOT, "Blender", "Characters", "RatNew")
+WORK = os.path.join(ROOT, "Textures", "Ratazana", "Clothes", "_work")
+TEX = os.path.join(ROOT, "Textures", "Characters", "RatNew", "Garments")
+FBX = os.path.join(ROOT, "Export", "FBX", "Characters", "RatNew", "Garments")
+RATS = ("Pedrinho", "Nina", "Juno")
+TOPS = ["HoodieBlack", "HoodiePink", "DenimVest", "PlaidShirt", "LabCoat", "SafetyVest", "SkullTee"]
+BOTTOMS = ["JeanShorts", "CamoShorts", "CargoPants", "PlaidSkirt", "SportShorts", "StripedPants", "Sweatpants", "Jeans"]
+SLEEVES = {"HoodieBlack": "long", "HoodiePink": "long", "DenimVest": "none", "PlaidShirt": "long", "LabCoat": "long",
+           "SafetyVest": "none", "SkullTee": "short"}
+LONG = {"CargoPants", "StripedPants", "Sweatpants", "Jeans"}
+SKIRT = {"PlaidSkirt"}
+
+
+def _ctx():
+    win = bpy.context.window_manager.windows[0]
+    area = next(a for a in win.screen.areas if a.type == "VIEW_3D")
+    return dict(window=win, area=area, region=next(r for r in area.regions if r.type == "WINDOW"), screen=win.screen)
+
+
+def _load(path):
+    im = bpy.data.images.load(path, check_existing=False)
+    w, h = im.size
+    a = np.empty(w * h * 4, dtype=np.float32); im.pixels.foreach_get(a)
+    bpy.data.images.remove(im)
+    return a.reshape(h, w, 4)
+
+
+def garment_image(item):
+    """Imagem 2:1 [frente | costas espelhada] da roupa inteira (com mangas), sem cortes."""
+    os.makedirs(TEX, exist_ok=True)
+    F = _load(os.path.join(WORK, item + "_F.png")); B = _load(os.path.join(WORK, item + "_B.png"))
+    # costas de outra cor que a frente (a geração errou, ex.: moletom rosa com costas cinza): usa a frente
+    # bem desfocada (mesma cor, sem a estampa)
+    def med(a):
+        o = a[a[..., 3] > 0.6][:, :3]
+        return np.median(o, axis=0) if len(o) else np.zeros(3)
+    if np.linalg.norm(med(F) - med(B)) > 0.15:
+        Bl = F.copy()
+        for _ in range(3):
+            for ax in (0, 1):
+                Bl[..., :3] = sum(np.roll(Bl[..., :3], s, axis=ax) for s in range(-12, 13)) / 25.0
+        B = Bl[:, ::-1].copy()
+    h = max(F.shape[0], B.shape[0]); w = max(F.shape[1], B.shape[1])
+
+    def fit(a):
+        out = np.zeros((h, w, 4), dtype=np.float32)
+        out[:a.shape[0], :a.shape[1]] = a
+        return out
+    tex = np.concatenate([fit(F), fit(B)], axis=1)
+    # sangra a cor para fora da silhueta (sem borda clara no filtro)
+    rgb = tex[..., :3]; al = tex[..., 3:4]
+    mean = (rgb * al).sum(axis=(0, 1)) / max(float(al.sum()), 1e-3)
+    tex[..., :3] = np.where(al > 0.05, rgb / np.maximum(al, 1e-3), mean)
+    tex[..., 3] = 1.0   # opaca: o PNG zerava a cor onde a transparência era total (laterais pretas)
+    name = "T_GarmentNew_%s_D" % item
+    im = bpy.data.images.get(name) or bpy.data.images.new(name, tex.shape[1], tex.shape[0], alpha=True)
+    im.scale(tex.shape[1], tex.shape[0])
+    im.pixels.foreach_set(np.clip(tex, 0, 1).ravel())
+    im.filepath_raw = os.path.join(TEX, name + ".png"); im.file_format = "PNG"; im.save()
+    return im, tex
+
+
+def _dominant(ob):
+    names = {g.index: g.name for g in ob.vertex_groups}
+    dom = []
+    for v in ob.data.vertices:
+        best, bw = None, 0.0
+        for g in v.groups:
+            if g.weight > bw:
+                best, bw = names.get(g.group), g.weight
+        dom.append(best)
+    return dom
+
+
+def build(rat_name, item, body, arm):
+    kind = "top" if item in TOPS else "bottom"
+    # região por exclusão (o que NÃO é roupa) + faixa de altura: as coxas grandes do rato dominam os pesos dos
+    # lados da barriga, e escolher só "tronco" deixava buracos ali
+    never = {"head", "ear_l", "ear_r", "hand_l", "hand_r", "tail_01", "tail_02", "tail_03", "tail_04", "tail_05", "foot_l", "foot_r", None}
+    if kind == "top":
+        sl = SLEEVES.get(item, "short")
+        bad = never | {"calf_l", "calf_r"}
+        if sl == "none":
+            bad |= {"upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r"}
+        elif sl == "short":
+            bad |= {"lowerarm_l", "lowerarm_r"}
+        zmin, zmax = 0.17, 0.41
+    else:
+        bad = never | {"upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "chest"} | (set() if item in LONG else {"calf_l", "calf_r"})
+        zmin, zmax = (0.035 if item in LONG else 0.075), 0.235
+    ok = None
+    dom = _dominant(body)
+    me0 = body.data
+    keep = set()
+    for p in me0.polygons:
+        vs = p.vertices
+        if sum(1 for i in vs if dom[i] in bad) * 2 > len(vs):
+            continue
+        c = p.center
+        if not (zmin <= c.z <= zmax):
+            continue
+        if kind == "top" and dom[vs[0]] in ("upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r") and c.z < 0.19:
+            continue   # nada da mão
+        keep.add(p.index)
+    bm = bmesh.new(); bm.from_mesh(me0)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in keep], context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.normal_update()
+    # projeção da imagem: caixa da região (com mangas/pernas) -> imagem inteira da roupa
+    im, tex = garment_image(item)
+    th, tw = tex.shape[:2]; half = tw // 2
+    xs = [v.co.x for v in bm.verts]; zs = [v.co.z for v in bm.verts]
+    x0, x1, z0, z1 = min(xs), max(xs), min(zs), max(zs)
+    uvl = bm.loops.layers.uv.verify()
+    cut = []
+    for f in bm.faces:
+        back = f.normal.y > 0.0
+        for l in f.loops:
+            u = (l.vert.co.x - x0) / max(x1 - x0, 1e-6); vv = (l.vert.co.z - z0) / max(z1 - z0, 1e-6)
+            l[uvl].uv = (0.5 + (1.0 - u) * 0.5 if back else u * 0.5, vv)
+        c = f.calc_center_median()
+        u = (c.x - x0) / max(x1 - x0, 1e-6); vv = (c.z - z0) / max(z1 - z0, 1e-6)
+        px = int((half + (1.0 - u) * (half - 1)) if back else u * (half - 1)); py = int(vv * (th - 1))
+        if False:   # sem cortes: o corte pelo contorno da imagem abria buracos nas laterais do corpo
+            cut.append(f)
+    bmesh.ops.delete(bm, geom=cut, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    # levanta da pele (as de cima por cima das de baixo) e alisa a borda
+    lift = 0.010 if kind == "top" else 0.007
+    bm.normal_update()
+    for v in bm.verts:
+        v.co += v.normal * lift
+    border = [v for v in bm.verts if v.is_boundary]
+    bmesh.ops.smooth_vert(bm, verts=border, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    me = bpy.data.meshes.new("SK_GarmentNew_%s_%s" % (item, rat_name)); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new(me.name, me); bpy.context.scene.collection.objects.link(ob)
+    # mesmos grupos de pesos do corpo (os vértices são cópia dos do corpo)
+    for g in body.vertex_groups:
+        ob.vertex_groups.new(name=g.name)
+    dt = ob.modifiers.new("w", "DATA_TRANSFER"); dt.object = body
+    dt.use_vert_data = True; dt.data_types_verts = {"VGROUP_WEIGHTS"}; dt.vert_mapping = "NEAREST"
+    dt.layers_vgroup_select_src = "ALL"; dt.layers_vgroup_select_dst = "NAME"
+    with bpy.context.temp_override(**_ctx(), object=ob, active_object=ob):
+        bpy.ops.object.modifier_apply(modifier=dt.name)
+    if item in SKIRT:
+        # saia: abre em sino a partir do quadril e fica presa só no quadril
+        for v in me.vertices:
+            k = max(0.0, (0.2 - v.co.z) / 0.12)
+            r = Vector((v.co.x, v.co.y - 0.01, 0)); v.co += r.normalized() * 0.05 * k if r.length > 1e-4 else Vector()
+        for g in list(ob.vertex_groups):
+            ob.vertex_groups.remove(g)
+        ob.vertex_groups.new(name="pelvis").add(range(len(me.vertices)), 1.0, "REPLACE")
+    sol = ob.modifiers.new("t", "SOLIDIFY"); sol.thickness = 0.0035; sol.offset = 1.0
+    with bpy.context.temp_override(**_ctx(), object=ob, active_object=ob):
+        bpy.ops.object.modifier_apply(modifier=sol.name)
+    for p in me.polygons:
+        p.use_smooth = True
+    mat = bpy.data.materials.get("M_GarmentNew_" + item) or bpy.data.materials.new("M_GarmentNew_" + item)
+    mat.use_nodes = True; nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tn = next((n for n in nt.nodes if n.type == "TEX_IMAGE"), None) or nt.nodes.new("ShaderNodeTexImage")
+    tn.image = im; nt.links.new(tn.outputs["Color"], bsdf.inputs["Base Color"]); bsdf.inputs["Roughness"].default_value = 0.85
+    me.materials.clear(); me.materials.append(mat)
+    ob.parent = arm
+    am = ob.modifiers.new("Armature", "ARMATURE"); am.object = arm
+    return ob
+
+
+def export(ob, arm):
+    os.makedirs(FBX, exist_ok=True)
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    ob.select_set(True); arm.select_set(True); bpy.context.view_layer.objects.active = arm
+    with bpy.context.temp_override(**_ctx()):
+        bpy.ops.export_scene.fbx(filepath=os.path.join(FBX, ob.name + ".fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
+                                 apply_unit_scale=True, apply_scale_options="FBX_SCALE_UNITS", add_leaf_bones=False, bake_anim=False,
+                                 mesh_smooth_type="FACE", primary_bone_axis="Y", secondary_bone_axis="X", axis_forward="-Z", axis_up="Y",
+                                 path_mode="AUTO", embed_textures=False)
+
+
+def build_garments(rat_name, items=None, do_export=True):
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(NEW_DIR, rat_name + ".blend"))
+    body = bpy.data.objects["SK_RatNew_" + rat_name]; arm = bpy.data.objects["Armature"]
+    made = []
+    for it in (items or (TOPS + BOTTOMS)):
+        ob = build(rat_name, it, body, arm)
+        if do_export:
+            export(ob, arm)
+        made.append((ob.name, len(ob.data.polygons)))
+    return made

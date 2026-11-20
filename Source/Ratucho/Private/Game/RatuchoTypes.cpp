@@ -123,7 +123,7 @@ void RatuchoDefaults::ApplyCloth(USkeletalMeshComponent* Comp, USkinnedMeshCompo
 	USkeletalMesh* Mesh = nullptr;
 	if (Cat.IsValidIndex(Choice))
 	{
-		const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Garments/SK_Garment_%s_%s.SK_Garment_%s_%s"), Cat[Choice].Id, *Rat, Cat[Choice].Id, *Rat);
+		const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/RatNew/Garments/SK_GarmentNew_%s_%s.SK_GarmentNew_%s_%s"), Cat[Choice].Id, *Rat, Cat[Choice].Id, *Rat);
 		Mesh = LoadObject<USkeletalMesh>(nullptr, *Path);
 	}
 	if (Comp->GetSkeletalMeshAsset() != Mesh)
@@ -136,17 +136,9 @@ void RatuchoDefaults::ApplyCloth(USkeletalMeshComponent* Comp, USkinnedMeshCompo
 
 UTexture* RatuchoDefaults::ClothSkinLayer(int32 ClothSlot, int32 Choice, const FString& Rat)
 {
-	UTexture* None = LoadObject<UTexture>(nullptr, TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_None.T_Cloth_None"));
-	const TArrayView<const FRatAccessory> Cat = Accessories(3 + ClothSlot);
-	// "forro" na pele embaixo da roupa 3D (cor lisa da roupa + mangas): onde o corpo escapa pelas bordas aparece
-	// pano, não pelo. A saia não tem: as pernas ficam de fora.
-	if (!Cat.IsValidIndex(Choice) || FCString::Strcmp(Cat[Choice].Id, TEXT("PlaidSkirt")) == 0)
-	{
-		return None;
-	}
-	const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_%s_%s.T_Cloth_%s_%s"), Cat[Choice].Id, *Rat, Cat[Choice].Id, *Rat);
-	UTexture* T = LoadObject<UTexture>(nullptr, *Path);
-	return T ? T : None;
+	// Ratos novos: a roupa é feita do próprio corpo (não deixa pelo aparecendo) e a UV da pele mudou:
+	// sem camada pintada na pele (as texturas T_Cloth_<Item>_<Rato> eram dos ratos antigos).
+	return LoadObject<UTexture>(nullptr, TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_None.T_Cloth_None"));
 }
 
 const FRatWeaponArt& RatuchoDefaults::WeaponArt(ERatWeaponType Type)
@@ -219,9 +211,9 @@ FText RatuchoDefaults::CharacterDescription(ERatCharacterType Type)
 {
 	switch (Type)
 	{
-	case ERatCharacterType::Neve: return LOCTEXT("CharNeveDesc", "Esperta, de laço rosa e rápida no gatilho.");
-	case ERatCharacterType::Vovo: return LOCTEXT("CharVovoDesc", "Veterano da cozinha. Óculos de aviador e muita calma.");
-	default:                      return LOCTEXT("CharPipDesc", "Jovem aventureiro de bandana vermelha, cheio de energia.");
+	case ERatCharacterType::Neve: return LOCTEXT("CharNeveDesc", "Esperta, de olhos azuis e rápida no gatilho.");
+	case ERatCharacterType::Vovo: return LOCTEXT("CharVovoDesc", "Veterano da cozinha. Bigodão branco e muita calma.");
+	default:                      return LOCTEXT("CharPipDesc", "Jovem aventureiro, cheio de energia.");
 	}
 }
 
