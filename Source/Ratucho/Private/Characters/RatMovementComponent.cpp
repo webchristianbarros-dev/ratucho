@@ -352,6 +352,30 @@ void URatMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSecond
 			else
 			{
 				PushIntoWallTime = 0.f;
+				// Base arredondada (geladeira, barril): empurrando parado e com parede escalável logo acima da
+				// cabeça, dá um pulinho sozinho e agarra no ar
+				const FVector Dir = GetInputDirection2D();
+				if (IsMovingOnGround() && Dir.SizeSquared() > 0.5f && Velocity.Size2D() < 60.f)
+				{
+					BulgePushTime += DeltaSeconds;
+					if (BulgePushTime > 0.3f)
+					{
+						BulgePushTime = 0.f;
+						const UCapsuleComponent* Capsule = CharacterOwner->GetCapsuleComponent();
+						const float R = Capsule->GetScaledCapsuleRadius(), HH = Capsule->GetScaledCapsuleHalfHeight();
+						const FVector Loc = UpdatedComponent->GetComponentLocation();
+						FHitResult Above;
+						if (TraceWall(Loc + FVector(0.f, 0.f, HH * 2.2f), Dir.GetSafeNormal(), R + ClimbReach + 60.f, Above) && IsClimbableHit(Above))
+						{
+							Velocity = Dir.GetSafeNormal() * 80.f + FVector::UpVector * 560.f;
+							SetMovementMode(MOVE_Falling);
+						}
+					}
+				}
+				else
+				{
+					BulgePushTime = 0.f;
+				}
 			}
 		}
 	}

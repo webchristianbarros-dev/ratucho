@@ -164,6 +164,76 @@ def place(ob, item, H):
     return Matrix.Translation(T) @ M
 
 
+SCARVES = ("RedScarf", "BlueScarf")
+
+
+def measure_neck(rat, H):
+    """Elipse do pescoço do rato (na altura do lenço) em volta do centro do pescoço."""
+    P = [v.co for v in rat.data.vertices]
+    z0, z1 = 0.405, 0.44
+    band = [p for p in P if z0 <= p.z <= z1 and abs(p.x - H["nx"]) < 0.16 and abs(p.y - H["ny"]) < 0.16]
+    xs = sorted(p.x for p in band); ys = sorted(p.y for p in band)
+    rx = (xs[int(len(xs) * 0.97)] - xs[int(len(xs) * 0.03)]) / 2
+    ry = (ys[int(len(ys) * 0.97)] - ys[int(len(ys) * 0.03)]) / 2
+    cx = (xs[int(len(xs) * 0.97)] + xs[int(len(xs) * 0.03)]) / 2
+    cy = (ys[int(len(ys) * 0.97)] + ys[int(len(ys) * 0.03)]) / 2
+    return cx, cy, (z0 + z1) / 2, rx, ry
+
+
+def build_scarf(name, src, rat, H):
+    """Cachecol de verdade: anel macio em volta do pescoço (do tamanho medido do rato) com a textura da própria
+    peça + as pontas da peça original penduradas na frente. A peça da folha era só as pontas (ficava solta na boca)."""
+    cx, cy, zc, rx, ry = measure_neck(rat, H)
+    me = src.data
+    # cor dominante da peça (lida na textura da folha nas UVs dela) e um ponto da UV com essa cor: o anel usa
+    # só esse pedacinho liso (o meio da UV caía em outras roupas da folha e virava uma mancha colorida)
+    img = next(n.image for n in me.materials[0].node_tree.nodes if n.type == "TEX_IMAGE" and n.image and "_N" not in n.image.name and "RM" not in n.image.name)
+    W, Hh = img.size
+    import numpy as _np
+    px = _np.empty(W * Hh * 4, dtype=_np.float32); img.pixels.foreach_get(px); px = px.reshape(Hh, W, 4)[..., :3]
+    uvs = _np.array([d.uv[:] for d in me.uv_layers.active.data], dtype=_np.float32)
+    cols = px[_np.clip((uvs[:, 1] * (Hh - 1)).astype(int), 0, Hh - 1), _np.clip((uvs[:, 0] * (W - 1)).astype(int), 0, W - 1)]
+    sat = cols.max(axis=1) - cols.min(axis=1)
+    dom = _np.median(cols[sat > _np.percentile(sat, 50)], axis=0)        # a cor "de verdade" (vermelho/azul), não o branco das listras
+    best = uvs[int(_np.argmin(_np.linalg.norm(cols - dom, axis=1)))]
+    u0 = u1 = float(best[0]); v0 = v1 = float(best[1])
+    bm = bmesh.new(); uvl = bm.loops.layers.uv.new("UVMap")
+    seg, ring = 40, 12
+    tube_h, tube_w = 0.02, 0.014
+    grid = []
+    for i in range(seg):
+        a = 2 * math.pi * i / seg
+        row = []
+        for j in range(ring):
+            b = 2 * math.pi * j / ring
+            out = math.cos(b) * tube_w + 0.006                  # sai um pouco do pelo
+            ox = (rx * 0.9 + out) * math.cos(a); oy = (ry * 0.9 + out) * math.sin(a)
+            # leve ondulação (pano enrolado) e frente um tiquinho mais baixa
+            wob = 0.004 * math.sin(a * 5) - 0.008 * max(0.0, -math.sin(a))
+            row.append(bm.verts.new((cx + ox, cy + oy, zc + math.sin(b) * tube_h + wob)))
+        grid.append(row)
+    for i in range(seg):
+        for j in range(ring):
+            f = bm.faces.new((grid[i][j], grid[(i + 1) % seg][j], grid[(i + 1) % seg][(j + 1) % ring], grid[i][(j + 1) % ring]))
+            for k, l in enumerate(f.loops):
+                ii = i + (1 if k in (1, 2) else 0); jj = j + (1 if k in (2, 3) else 0)
+                l[uvl].uv = (u0 + (u1 - u0) * ((ii % 8) / 8.0), v0 + (v1 - v0) * (jj / ring))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ring_me = bpy.data.meshes.new("Ring_" + name); bm.to_mesh(ring_me); bm.free()
+    for p in ring_me.polygons:
+        p.use_smooth = True
+    # pontas: a peça original, menor, pendurada do nó (frente, um pouco para o lado)
+    tails = me.copy()
+    a, b = _bbox(src)
+    k = 0.085 / max(b.x - a.x, 1e-6)
+    tails.transform(Matrix.Translation(Vector((cx + rx * 0.35, cy - ry - 0.008 - (a.y + b.y) / 2 * k, zc - 0.012 - (b.z - a.z) * k))) @ Matrix.Scale(k, 4))
+    out = bpy.data.meshes.new("SM_Acc_%s" % name)
+    bm = bmesh.new(); bm.from_mesh(ring_me); bm.from_mesh(tails); bm.to_mesh(out); bm.free()
+    out.materials.append(me.materials[0])
+    bpy.data.meshes.remove(ring_me); bpy.data.meshes.remove(tails)
+    return out
+
+
 def fit_and_export(render_layers=True, only=None):
     os.makedirs(FBX, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=os.path.join(ENV, "Acc_Items.blend"))
@@ -181,9 +251,14 @@ def fit_and_export(render_layers=True, only=None):
         for name, src in items.items():
             if only and name not in only:
                 continue
-            ob = src.copy(); ob.data = src.data.copy(); ob.name = "SM_Acc_%s_%s" % (name, r)
+            ob = src.copy(); ob.name = "SM_Acc_%s_%s" % (name, r)
+            if name in SCARVES:
+                ob.data = build_scarf(name, src, rat, heads[r])
+            else:
+                ob.data = src.data.copy()
             bpy.context.scene.collection.objects.link(ob)
-            ob.data.transform(place(src, name, heads[r]))
+            if name not in SCARVES:
+                ob.data.transform(place(src, name, heads[r]))
             ob.location = (0, 0, 0)
             out = os.path.join(FBX, ob.name + ".fbx")
             with bpy.context.temp_override(**_ctx()):

@@ -120,6 +120,7 @@ private:
 	/** Escalando e travado embaixo de um beiral com parede na frente: sai de baixo e continua pela face de fora. */
 	bool TryStepOutUnderLip(const FVector& Loc, float R, float HH, const FVector& Facing);
 	float ClimbStallTime = 0.f;
+	float BulgePushTime = 0.f;   // empurrando uma base arredondada sem conseguir agarrar
 	AClimbVolume* FindClimbVolume() const;
 	bool ShouldEnterClimb(const AClimbVolume* Volume) const;
 	bool IsClimbableHit(const FHitResult& Hit) const;
