@@ -1,4 +1,7 @@
 #include "Game/RatuchoTypes.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/Texture.h"
 
 #define LOCTEXT_NAMESPACE "Ratucho"
 
@@ -85,7 +88,7 @@ TArrayView<const FRatAccessory> RatuchoDefaults::Accessories(int32 Slot)
 		{TEXT("Beanie"), TEXT("Gorro azul")}, {TEXT("HardHat"), TEXT("Capacete")}, {TEXT("GreenCap"), TEXT("Boné verde")} };
 	static const FRatAccessory Eyes[] = { {TEXT("Goggles"), TEXT("Óculos de aviador")}, {TEXT("Sunglasses"), TEXT("Óculos escuros")}, {TEXT("GogglesRound"), TEXT("Óculos redondos")} };
 	static const FRatAccessory Neck[] = { {TEXT("RedScarf"), TEXT("Cachecol vermelho")}, {TEXT("BlueScarf"), TEXT("Cachecol azul")}, {TEXT("Chain"), TEXT("Corrente")} };
-	// roupas de corpo: pintadas na textura do rato (T_Cloth_<Id>_<Rato>), camadas TopTex/BottomTex do M_RatSkin
+	// roupas de corpo: peças 3D SK_Cloth_<Id>_<Rato> (seguem o esqueleto) + mangas pintadas T_Cloth_<Id>_<Rato> (TopTex)
 	static const FRatAccessory Top[] = { {TEXT("HoodieBlack"), TEXT("Moletom preto")}, {TEXT("HoodiePink"), TEXT("Moletom rosa")}, {TEXT("DenimVest"), TEXT("Colete jeans")},
 		{TEXT("PlaidShirt"), TEXT("Camisa xadrez")}, {TEXT("LabCoat"), TEXT("Jaleco")}, {TEXT("SafetyVest"), TEXT("Colete refletivo")}, {TEXT("SkullTee"), TEXT("Camiseta caveira")} };
 	static const FRatAccessory Bottom[] = { {TEXT("JeanShorts"), TEXT("Bermuda jeans")}, {TEXT("CamoShorts"), TEXT("Bermuda camuflada")}, {TEXT("CargoPants"), TEXT("Calça cargo")},
@@ -108,6 +111,40 @@ FString RatuchoDefaults::CharacterAssetName(ERatCharacterType Type)
 	case ERatCharacterType::Vovo: return TEXT("Juno");
 	default: return TEXT("Pedrinho");
 	}
+}
+
+void RatuchoDefaults::ApplyCloth(USkeletalMeshComponent* Comp, USkinnedMeshComponent* Leader, int32 ClothSlot, int32 Choice, const FString& Rat)
+{
+	if (!Comp)
+	{
+		return;
+	}
+	const TArrayView<const FRatAccessory> Cat = Accessories(3 + ClothSlot);
+	USkeletalMesh* Mesh = nullptr;
+	if (Cat.IsValidIndex(Choice))
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Garments/SK_Garment_%s_%s.SK_Garment_%s_%s"), Cat[Choice].Id, *Rat, Cat[Choice].Id, *Rat);
+		Mesh = LoadObject<USkeletalMesh>(nullptr, *Path);
+	}
+	if (Comp->GetSkeletalMeshAsset() != Mesh)
+	{
+		Comp->SetSkeletalMeshAsset(Mesh);
+	}
+	Comp->SetLeaderPoseComponent(Leader, true);    // mesmo esqueleto do rato: copia a pose a cada quadro
+	Comp->SetVisibility(Mesh != nullptr);
+}
+
+UTexture* RatuchoDefaults::ClothSkinLayer(int32 ClothSlot, int32 Choice, const FString& Rat)
+{
+	UTexture* None = LoadObject<UTexture>(nullptr, TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_None.T_Cloth_None"));
+	const TArrayView<const FRatAccessory> Cat = Accessories(3 + ClothSlot);
+	if (ClothSlot != 0 || !Cat.IsValidIndex(Choice))
+	{
+		return None;
+	}
+	const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_%s_%s.T_Cloth_%s_%s"), Cat[Choice].Id, *Rat, Cat[Choice].Id, *Rat);
+	UTexture* T = LoadObject<UTexture>(nullptr, *Path);
+	return T ? T : None;
 }
 
 const FRatWeaponArt& RatuchoDefaults::WeaponArt(ERatWeaponType Type)

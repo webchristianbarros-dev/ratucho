@@ -142,6 +142,10 @@ namespace RatuchoDefaults
 	inline constexpr int32 NumAccessorySlots = 5;
 	RATUCHO_API TArrayView<const FRatAccessory> Accessories(int32 Slot);
 	RATUCHO_API FString CharacterAssetName(ERatCharacterType Type);
+	/** Roupa de corpo 3D (0 = de cima, 1 = de baixo) no componente que segue o esqueleto do rato; -1 esconde. */
+	RATUCHO_API void ApplyCloth(class USkeletalMeshComponent* Comp, class USkinnedMeshComponent* Leader, int32 ClothSlot, int32 Choice, const FString& Rat);
+	/** Camada pintada na pele do rato para a roupa (só as mangas das de cima); T_Cloth_None quando não há. */
+	RATUCHO_API class UTexture* ClothSkinLayer(int32 ClothSlot, int32 Choice, const FString& Rat);
 	inline constexpr int32 NumWeapons = static_cast<int32>(ERatWeaponType::Count);
 	RATUCHO_API FRatWeaponStats MakeWeaponStats(ERatWeaponType Type);
 	RATUCHO_API TArray<FRatBotProfile> MakeBotRoster();

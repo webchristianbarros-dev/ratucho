@@ -188,6 +188,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<USkeletalMesh>> CharacterMeshes;
 	/** Acessórios vestidos (cabeça, olhos, pescoço), presos aos ossos head/head/chest. */
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> AccessoryComps;
+	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> ClothComps;   // roupa de cima e de baixo (3D)
 	void ApplyAccessories();
 	FLinearColor FurColor = FLinearColor(0.5f, 0.45f, 0.42f);
 	float DamageFlash = 0.f;

@@ -1,4 +1,5 @@
-﻿"""RATAZANA — roupas de corpo pintadas na textura do rato: importa T_Cloth_<Item>_<Rato> e cria o material
+"""RATAZANA — roupas de corpo. Rodar em 2 execuções: RAT_CLOTH_STEP vazio (importa), depois RAT_CLOTH_STEP=materials. Reimportar por cima de uma roupa 3D mantém os dados antigos: para refazer, importe com outro nome.
+Antes: roupas pintadas na textura do rato: importa T_Cloth_<Item>_<Rato> e cria o material
 M_RatSkin (cópia do M_TripoPBR com duas camadas por cima do pelo: BottomTex e depois TopTex, alfa = onde cobre).
 Os MI dos 3 ratos passam a usar o M_RatSkin; no jogo o RatCharacter troca TopTex/BottomTex conforme a roupa."""
 import os
@@ -9,6 +10,7 @@ MEL = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 SRC = r"C:\Users\Chris\Documents\GitHub\ratucho\SourceArt\Textures\Ratazana\Clothes"
 DST = "/Game/Ratucho/Characters/Ratazana/Clothes"
+GDST = "/Game/Ratucho/Characters/Ratazana/Garments"   # roupas 3D (SK_Garment_<Item>_<Rato>)
 MASTER = "/Game/Ratucho/Materials/Master"
 
 
@@ -73,6 +75,60 @@ def reparent(mat):
             log("MI_%s -> M_RatSkin" % n)
 
 
-import_textures()
-reparent(make_master())
+def import_meshes():
+    """Roupas 3D vestidas (SK_Cloth_<Item>_<Rato>.fbx, do cloth_ratazana.build_fitted): esqueleto compartilhado dos
+    ratos e o material da folha de roupas (MI_Roupas)."""
+    fdir = os.path.normpath(os.path.join(SRC, "..", "..", "..", "Export", "FBX", "Ratazana", "Clothes"))
+    skel = unreal.load_asset("/Game/Ratucho/Characters/Ratazana/SK_Pedrinho").get_editor_property("skeleton")
+    mi = unreal.load_asset("/Game/Ratucho/Materials/Tripo/MI_Roupas")
+    tasks = []
+    for f in sorted(os.listdir(fdir)):
+        if not (f.startswith("SK_Cloth_") and f.lower().endswith(".fbx")):
+            continue
+        ui = unreal.FbxImportUI()
+        ui.set_editor_property("import_mesh", True); ui.set_editor_property("import_materials", False)
+        ui.set_editor_property("import_textures", False); ui.set_editor_property("import_animations", False)
+        ui.set_editor_property("import_as_skeletal", True)
+        ui.set_editor_property("mesh_type_to_import", unreal.FBXImportType.FBXIT_SKELETAL_MESH)
+        ui.set_editor_property("create_physics_asset", False)
+        ui.set_editor_property("skeleton", skel)
+        sk = ui.get_editor_property("skeletal_mesh_import_data")
+        sk.set_editor_property("import_morph_targets", False); sk.set_editor_property("convert_scene", True)
+        t = unreal.AssetImportTask()
+        t.filename = os.path.join(fdir, f); t.destination_path = GDST; t.destination_name = os.path.splitext(f)[0].replace("SK_Cloth_", "SK_Garment_")
+        t.replace_existing = True; t.automated = True; t.save = True; t.options = ui
+        tasks.append(t)
+    AT.import_asset_tasks(tasks)
+    log("roupas 3D importadas: %d (o material vai numa segunda execução: set_cloth_materials)" % len(tasks))
+
+
+def set_cloth_materials(names=None, mi=None):
+    """Material da folha nas roupas 3D (rodar depois da importação: a Interchange termina a importação depois)."""
+    mi = mi or unreal.load_asset("/Game/Ratucho/Materials/Tripo/MI_Roupas")
+    if names is None:
+        names = [a.split(".")[0].split("/")[-1] for a in EAL.list_assets(GDST, recursive=False) if "/SK_Garment_" in a]
+    n = 0
+    for name in names:
+        m = unreal.load_asset(GDST + "/" + name)
+        if not m:
+            log("FALHOU " + name)
+            continue
+        if mi:
+            old = m.get_editor_property("materials")
+            mats = []
+            for s in old:
+                mats.append(unreal.SkeletalMaterial(material_interface=mi, material_slot_name=s.get_editor_property("material_slot_name")))
+            m.modify()
+            m.set_editor_property("materials", mats)
+        EAL.save_loaded_asset(m, only_if_is_dirty=False); n += 1
+    log("roupas 3D %d (material %s)" % (n, mi.get_name() if mi else "-"))
+
+
+import os as _os
+if _os.environ.get("RAT_CLOTH_STEP") == "materials":
+    set_cloth_materials()
+else:
+    import_textures()
+    reparent(make_master())
+    import_meshes()
 log("RATAZANA_CLOTH_DONE")

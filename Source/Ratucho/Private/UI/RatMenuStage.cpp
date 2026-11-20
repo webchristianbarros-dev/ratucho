@@ -14,6 +14,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "Misc/CommandLine.h"
 #include "TextureResource.h"
+#include "Components/SkeletalMeshComponent.h"
 
 namespace
 {
@@ -60,6 +61,15 @@ ARatMenuStage::ARatMenuStage()
 		A->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		A->SetVisibility(false);
 		AccessoryComps.Add(A);
+	}
+	for (int32 i = 0; i < 2; ++i)
+	{
+		USkeletalMeshComponent* K = CreateDefaultSubobject<USkeletalMeshComponent>(*FString::Printf(TEXT("Cloth%d"), i));
+		K->SetupAttachment(Puppet);
+		K->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		K->bUseBoundsFromLeaderPoseComponent = true;
+		K->SetVisibility(false);
+		ClothComps.Add(K);
 	}
 
 	// luz de estúdio: principal quente na frente-esquerda, preenchimento fria, contorno atrás
@@ -123,6 +133,12 @@ void ARatMenuStage::BeginPlay()
 	CaptureColor->ShowOnlyComponents.Add(Puppet);
 	CaptureColor->ShowOnlyComponents.Add(WeaponMesh);
 	for (UStaticMeshComponent* A : AccessoryComps) { CaptureColor->ShowOnlyComponents.Add(A); }
+	for (USkeletalMeshComponent* K : ClothComps) { CaptureColor->ShowOnlyComponents.Add(K); }
+	// o estúdio fica longe da câmera do jogador: sem isto o streaming de texturas deixa só as mips pequenas (rato borrado/cinza)
+	for (UActorComponent* AC : GetComponents())
+	{
+		if (UPrimitiveComponent* P = Cast<UPrimitiveComponent>(AC)) { P->bForceMipStreaming = true; }
+	}
 	if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Ratucho/UI/M_UI_Stage.M_UI_Stage")))
 	{
 		UIMaterial = UMaterialInstanceDynamic::Create(M, this);
@@ -155,27 +171,23 @@ void ARatMenuStage::ApplyLook()
 	const int32 C = FMath::Clamp(Character, 0, 2);
 	if (CharacterMeshes.IsValidIndex(C) && CharacterMeshes[C] && Puppet->GetSkinnedAsset() != CharacterMeshes[C])
 	{
+		// tira os materiais do rato anterior (senão a Nina/Juno ficam com a textura do Pedrinho na UV delas)
+		Puppet->EmptyOverrideMaterials();
 		Puppet->SetSkinnedAssetAndUpdate(CharacterMeshes[C]);
 	}
 	const FString Rat = RatuchoDefaults::CharacterAssetName(static_cast<ERatCharacterType>(C));
-	// roupas: camadas TopTex/BottomTex do M_RatSkin
+	// roupas: peças 3D que seguem o esqueleto do rato + mangas pintadas na pele (TopTex do M_RatSkin)
 	SkinMIDs.Reset();
 	for (int32 Slot = 0; Slot < Puppet->GetNumMaterials(); ++Slot)
 	{
 		if (UMaterialInstanceDynamic* MID = Puppet->CreateDynamicMaterialInstance(Slot)) { SkinMIDs.Add(MID); }
 	}
-	UTexture* None = LoadObject<UTexture>(nullptr, TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_None.T_Cloth_None"));
-	static const TCHAR* Params[2] = { TEXT("TopTex"), TEXT("BottomTex") };
 	for (int32 k = 0; k < 2; ++k)
 	{
-		const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(3 + k);
-		UTexture* T = None;
-		if (Cat.IsValidIndex(Acc[3 + k]))
-		{
-			const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_%s_%s.T_Cloth_%s_%s"), Cat[Acc[3 + k]].Id, *Rat, Cat[Acc[3 + k]].Id, *Rat);
-			if (UTexture* F = LoadObject<UTexture>(nullptr, *Path)) { T = F; }
-		}
-		for (UMaterialInstanceDynamic* MID : SkinMIDs) { if (T) { MID->SetTextureParameterValue(Params[k], T); } }
+		const int32 Choice = Acc[3 + k];
+		RatuchoDefaults::ApplyCloth(ClothComps.IsValidIndex(k) ? ClothComps[k].Get() : nullptr, Puppet, k, Choice, Rat);
+		UTexture* T = RatuchoDefaults::ClothSkinLayer(k, Choice, Rat);
+		for (UMaterialInstanceDynamic* MID : SkinMIDs) { if (T) { MID->SetTextureParameterValue(k == 0 ? TEXT("TopTex") : TEXT("BottomTex"), T); } }
 	}
 	// acessórios presos aos ossos (o FBX está no espaço do personagem: desfaz a pose de referência do osso)
 	if (const USkeletalMesh* SK = Cast<USkeletalMesh>(Puppet->GetSkinnedAsset()))

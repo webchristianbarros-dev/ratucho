@@ -203,6 +203,7 @@ void SRatMainMenu::Construct(const FArguments& InArgs)
 	int32 StartCloth = -1;   // testes: -RatMenuTop=N -RatMenuBottom=N
 	if (FParse::Value(FCommandLine::Get(), TEXT("RatMenuTop="), StartCloth)) { Acc[3] = FMath::Clamp(StartCloth, -1, RatuchoDefaults::Accessories(3).Num() - 1); }
 	if (FParse::Value(FCommandLine::Get(), TEXT("RatMenuBottom="), StartCloth)) { Acc[4] = FMath::Clamp(StartCloth, -1, RatuchoDefaults::Accessories(4).Num() - 1); }
+	if (FParse::Value(FCommandLine::Get(), TEXT("RatMenuSlot="), StartCloth)) { WardrobeSlot = FMath::Clamp(StartCloth, 0, 4); }
 	TipIndex = FMath::RandRange(0, RatMenu::Tips().Num() - 1);
 	NoBrush.DrawAs = ESlateBrushDrawType::NoDrawType;
 	TileBrush = MakeShared<FSlateRoundedBoxBrush>(FLinearColor(0.1f, 0.05f, 0.02f, 0.72f), 16.f, FLinearColor(0.42f, 0.24f, 0.1f, 1.f), 3.f);

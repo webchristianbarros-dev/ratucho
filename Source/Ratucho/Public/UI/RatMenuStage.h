@@ -7,6 +7,7 @@
 class URatPuppetComponent;
 class USceneCaptureComponent2D;
 class UStaticMeshComponent;
+class USkeletalMeshComponent;
 class UTextureRenderTarget2D;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
@@ -47,6 +48,7 @@ protected:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<URatPuppetComponent> Puppet;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> WeaponMesh;
 	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UStaticMeshComponent>> AccessoryComps;
+	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<USkeletalMeshComponent>> ClothComps;   // roupa de cima e de baixo (3D, seguem o esqueleto)
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneCaptureComponent2D> CaptureColor;
 	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UPointLightComponent>> Lights;
 

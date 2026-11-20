@@ -27,6 +27,7 @@
 #include "UI/RatSfx.h"
 #include "UObject/ConstructorHelpers.h"
 #include "World/RatTunnel.h"
+#include "Components/SkeletalMeshComponent.h"
 
 namespace RatDims
 {
@@ -98,6 +99,18 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 		A->SetCanEverAffectNavigation(false);
 		A->SetVisibility(false);
 		AccessoryComps.Add(A);
+	}
+	for (int32 i = 0; i < 2; ++i)
+	{
+		// roupa de cima e de baixo: malhas 3D com o mesmo esqueleto do rato (copiam a pose do boneco)
+		USkeletalMeshComponent* K = CreateDefaultSubobject<USkeletalMeshComponent>(*FString::Printf(TEXT("Cloth%d"), i));
+		K->SetupAttachment(Puppet);
+		K->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		K->SetCanEverAffectNavigation(false);
+		K->bUseBoundsFromLeaderPoseComponent = true;
+		K->SetCastShadow(true);
+		K->SetVisibility(false);
+		ClothComps.Add(K);
 	}
 
 	CheeseSocket = CreateDefaultSubobject<USceneComponent>(TEXT("CheeseSocket"));
@@ -564,25 +577,18 @@ void ARatCharacter::ApplyAccessories()
 		return;
 	}
 	const FString Rat = RatuchoDefaults::CharacterAssetName(PS->Character);
-	// Roupas de corpo: camadas pintadas na textura do rato (M_RatSkin: BottomTex por baixo, TopTex por cima)
+	// Roupas de corpo: peças 3D que seguem o esqueleto do rato + mangas pintadas na pele (TopTex do M_RatSkin)
 	{
 		static const TCHAR* Params[2] = { TEXT("TopTex"), TEXT("BottomTex") };
 		const int32 Cloth[2] = { PS->AccTop, PS->AccBottom };
-		UTexture* None = LoadObject<UTexture>(nullptr, TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_None.T_Cloth_None"));
 		for (int32 k = 0; k < 2; ++k)
 		{
-			const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(3 + k);
-			UTexture* T = None;
-			if (Cat.IsValidIndex(Cloth[k]))
-			{
-				const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Clothes/T_Cloth_%s_%s.T_Cloth_%s_%s"), Cat[Cloth[k]].Id, *Rat, Cat[Cloth[k]].Id, *Rat);
-				if (UTexture* Found = LoadObject<UTexture>(nullptr, *Path)) { T = Found; }
-			}
+			RatuchoDefaults::ApplyCloth(ClothComps.IsValidIndex(k) ? ClothComps[k].Get() : nullptr, Puppet, k, Cloth[k], Rat);
+			UTexture* T = RatuchoDefaults::ClothSkinLayer(k, Cloth[k], Rat);
 			for (UMaterialInstanceDynamic* MID : FurMIDs)
 			{
 				if (MID && T) { MID->SetTextureParameterValue(Params[k], T); }
 			}
-			UE_LOG(LogRatucho, Verbose, TEXT("[Cloth] %s %s=%d -> %s (%d MIDs)"), *GetDisplayName(), Params[k], Cloth[k], *GetNameSafe(T), FurMIDs.Num());
 		}
 	}
 	const int32 Choice[3] = { PS->AccHead, PS->AccEyes, PS->AccNeck };
@@ -637,6 +643,7 @@ void ARatCharacter::ApplyColors()
 	{
 		if (Puppet->GetSkinnedAsset() != CharacterMeshes[CharIdx])
 		{
+			Puppet->EmptyOverrideMaterials();   // sem os materiais do rato anterior (UV diferente)
 			Puppet->SetSkinnedAssetAndUpdate(CharacterMeshes[CharIdx]);
 		}
 		for (int32 Slot = 0; Slot < Puppet->GetNumMaterials(); ++Slot)
