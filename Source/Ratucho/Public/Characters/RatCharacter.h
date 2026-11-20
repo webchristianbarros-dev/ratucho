@@ -43,6 +43,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Ratucho") bool IsCarryingCheese() const { return bCarryingCheese; }
 	/** Botão direito segurado: mira (zoom; o rifle vira luneta e acerta exato). */
 	bool IsAiming() const { return bAiming; }
+	/** Testes automáticos: liga/desliga a mira como o botão direito. */
+	void SetAimingForTest(bool bOn) { bAiming = bOn; ServerSetAiming(bOn); }
 
 	/** Buraco de rato em que o rato está agora (para o HUD e a interação E). */
 	class ARatTunnel* GetOverlappingTunnel() const;

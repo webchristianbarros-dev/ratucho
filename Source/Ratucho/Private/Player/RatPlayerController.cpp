@@ -9,6 +9,7 @@
 #include "Characters/RatMovementComponent.h"
 #include "Combat/RatWeaponComponent.h"
 #include "Engine/Engine.h"
+#include "Game/RatSettings.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/GameViewportClient.h"
@@ -45,6 +46,7 @@ void ARatPlayerController::BeginPlay()
 	Super::BeginPlay();
 	if (IsLocalController())
 	{
+		RatSettings::ApplyAudio(GetWorld());
 		EnsureInputCreated();
 		AddMappingContext();
 		SetInputMode(FInputModeGameOnly());
@@ -125,10 +127,12 @@ void ARatPlayerController::EnsureInputCreated()
 			M.Modifiers.Add(NewObject<UInputModifierNegate>(GameplayContext));
 		}
 	};
-	MapMove(EKeys::W, true, false);
-	MapMove(EKeys::S, true, true);
-	MapMove(EKeys::D, false, false);
-	MapMove(EKeys::A, false, true);
+	const RatSettings::FData& Cfg = RatSettings::Get();   // teclas escolhidas em Configurações
+	auto K = [&Cfg](ERatBind B) { return Cfg.Keys[static_cast<int32>(B)]; };
+	MapMove(K(ERatBind::Forward), true, false);
+	MapMove(K(ERatBind::Back), true, true);
+	MapMove(K(ERatBind::Right), false, false);
+	MapMove(K(ERatBind::Left), false, true);
 	// setas também andam/dirigem (mesmo esquema do WASD)
 	MapMove(EKeys::Up, true, false);
 	MapMove(EKeys::Down, true, true);
@@ -140,17 +144,17 @@ void ARatPlayerController::EnsureInputCreated()
 		NegY->bX = false;
 		NegY->bY = true;
 		NegY->bZ = false;
-		M.Modifiers.Add(NegY);
+		if (!Cfg.bInvertY) { M.Modifiers.Add(NegY); }   // padrão: mouse para cima olha para cima
 	}
-	GameplayContext->MapKey(Actions.Jump, EKeys::SpaceBar);
-	GameplayContext->MapKey(Actions.Sprint, EKeys::LeftShift);
+	GameplayContext->MapKey(Actions.Jump, K(ERatBind::Jump));
+	GameplayContext->MapKey(Actions.Sprint, K(ERatBind::Sprint));
 	GameplayContext->MapKey(Actions.Sprint, EKeys::RightShift);
-	GameplayContext->MapKey(Actions.Fire, EKeys::LeftMouseButton);
-	GameplayContext->MapKey(Actions.Aim, EKeys::RightMouseButton);
-	GameplayContext->MapKey(Actions.Interact, EKeys::E);
-	GameplayContext->MapKey(Actions.ThrowCheese, EKeys::G);
-	GameplayContext->MapKey(Actions.Reload, EKeys::R);
-	GameplayContext->MapKey(Actions.Scoreboard, EKeys::Tab);
+	GameplayContext->MapKey(Actions.Fire, K(ERatBind::Fire));
+	GameplayContext->MapKey(Actions.Aim, K(ERatBind::Aim));
+	GameplayContext->MapKey(Actions.Interact, K(ERatBind::Interact));
+	GameplayContext->MapKey(Actions.ThrowCheese, K(ERatBind::ThrowCheese));
+	GameplayContext->MapKey(Actions.Reload, K(ERatBind::Reload));
+	GameplayContext->MapKey(Actions.Scoreboard, K(ERatBind::Scoreboard));
 	GameplayContext->MapKey(Actions.Pause, EKeys::Escape);
 	GameplayContext->MapKey(Actions.Weapon1, EKeys::One);
 	GameplayContext->MapKey(Actions.Weapon2, EKeys::Two);
@@ -776,6 +780,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 	if (AutoMoveMode == 2)
 	{
 		Rat->GetWeapon()->SetTriggerHeld(true);
+		if (FParse::Param(FCommandLine::Get(), TEXT("RatAutoAim")) && !Rat->IsAiming()) { Rat->SetAimingForTest(true); }
 	}
 
 	AutoMoveLogTimer += DeltaTime;

@@ -110,6 +110,11 @@ void ARatBotController::UpdateStuck(ARatCharacter* Self, double Now)
 		Self->AddMovementInput(UnstickDir, 1.f);
 		return;
 	}
+	if (Now < DirectSteerUntil)
+	{
+		const FVector To = (DirectSteerTarget - Self->GetActorLocation()).GetSafeNormal2D();
+		if (!To.IsNearlyZero()) { Self->AddMovementInput(To, 1.f); }
+	}
 	if (Now - StuckCheckTime < 2.5)
 	{
 		return;
@@ -503,12 +508,34 @@ void ARatBotController::MoveTowards(const FVector& Dest, float Acceptance)
 			return;
 		}
 	}
+	// Perto do alvo (queijo encostado num móvel, fora da malha de navegação): vai reto até ele
+	if (Self && FVector::Dist2D(Self->GetActorLocation(), Dest) < 400.f && FMath::Abs(Self->GetActorLocation().Z - Dest.Z) < 120.f)
+	{
+		DirectSteerTarget = Dest;
+		DirectSteerUntil = Now + 0.3;
+		CurrentMoveDest = Dest;
+		return;
+	}
 	const bool bFarFromLast = FVector::DistSquared(Dest, CurrentMoveDest) > FMath::Square(150.f);
 	if (bFarFromLast || Now - LastMoveRequest > 1.5 || GetMoveStatus() == EPathFollowingStatus::Idle)
 	{
 		CurrentMoveDest = Dest;
 		LastMoveRequest = Now;
-		MoveToLocation(Dest, Acceptance, true, true, true, true, nullptr, true);
+		if (MoveToLocation(Dest, Acceptance, true, true, true, true, nullptr, true) == EPathFollowingRequestResult::Failed)
+		{
+			// destino fora da malha: tenta o ponto andável mais perto dele; sem isso, vai reto
+			FVector Alt = Dest;
+			if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+			{
+				FNavLocation OnNav;
+				if (Nav->ProjectPointToNavigation(Dest, OnNav, FVector(500.f, 500.f, 300.f))) { Alt = OnNav.Location; }
+			}
+			if (MoveToLocation(Alt, Acceptance + 60.f, true, true, false, true, nullptr, true) == EPathFollowingRequestResult::Failed)
+			{
+				DirectSteerTarget = Dest;
+				DirectSteerUntil = Now + 1.0;
+			}
+		}
 	}
 }
 

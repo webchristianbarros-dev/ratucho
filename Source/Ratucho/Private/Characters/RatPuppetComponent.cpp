@@ -74,7 +74,11 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 	// ---- Pesos suavizados -------------------------------------------------
 	const float MoveT = FMath::Clamp(In.Speed2D / FMath::Max(1.f, In.WalkSpeed), 0.f, 1.5f);
 	Move = FMath::FInterpTo(Move, MoveT, Dt, 10.f);
-	Quad = FMath::FInterpTo(Quad, (In.bSprintGait && !In.bClimbing && !In.bDead) ? 1.f : 0.f, Dt, GaitBlendSpeed);
+	// A corrida de quatro patas deformava muito a malha dos ratos: agora a corrida é em pé (SprintW).
+	Quad = FMath::FInterpTo(Quad, 0.f, Dt, GaitBlendSpeed);
+	SprintW = FMath::FInterpTo(SprintW, (In.bSprintGait && !In.bClimbing && !In.bDead) ? 1.f : 0.f, Dt, 6.f);
+	AimW = FMath::FInterpTo(AimW, (In.bAiming && !In.bDead && !In.bClimbing && !In.bCarryingCheese) ? 1.f : 0.f, Dt, 12.f);
+	Relax = FMath::FInterpTo(Relax, In.bUnarmed ? 1.f : 0.f, Dt, 6.f);
 	Air = FMath::FInterpTo(Air, (In.bFalling && !In.bClimbing) ? 1.f : 0.f, Dt, 9.f);
 	Climb = FMath::FInterpTo(Climb, In.bClimbing ? 1.f : 0.f, Dt, 10.f);
 	Dead = FMath::FInterpTo(Dead, In.bDead ? 1.f : 0.f, Dt, 6.f);
@@ -100,7 +104,8 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 
 	// ---- Bípede: passos curtos e rápidos, corpo balançando -----------------
 	// passos curtos de roedor: coxa avança, joelho dobra na volta, pé acompanha (sem patinar)
-	const float LegA = 34.f * Walk;
+	// correndo: passada mais longa e tronco inclinado para frente
+	const float LegA = 34.f * Walk * (1.f + 0.35f * SprintW);
 	Rot("thigh_l", Lean(LegA * S));
 	Rot("thigh_r", Lean(-LegA * S));
 	Rot("calf_l", Lean(FMath::Max(0.f, -C) * 55.f * Walk));
@@ -110,19 +115,33 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 	// bob vertical suave (2x por ciclo) e balanço de quadril pequeno
 	Move3("pelvis", FVector(0.f, 0.f, (FMath::Abs(S) * 1.6f - 0.6f) * Walk));
 	Rot("pelvis", Roll(3.f * S * Walk) * Lean(5.f * Walk));
-	Rot("spine", Lean(4.f * Walk) * Yaw(-4.f * S * Walk));
+	Rot("spine", Lean(4.f * Walk + 14.f * SprintW * Walk) * Yaw(-4.f * S * Walk));
+	Rot("head", Lean(-8.f * SprintW * Walk));   // olha para frente mesmo inclinado
 	Rot("chest", Yaw(3.f * S * Walk) * Lean(2.f * Breath * (1.f - Move)));
 	Rot("head", Lean(-6.f * Walk + 1.5f * Breath) * Roll(-2.f * S * Walk));
 
 	// braços: segurando a arma (mãos juntas à frente, mira acompanha a câmera) OU o queijo (abraçado à frente)
-	const float AimLean = -FMath::Clamp(In.AimPitch, -40.f, 40.f) * 0.5f * (1.f - Quad) * (1.f - Hold);
-	const float Gun = (1.f - Hold) * (1.f - Quad) * (1.f - Climb);
+	const float AimLean = -FMath::Clamp(In.AimPitch, -40.f, 40.f) * (0.5f + 0.4f * AimW) * (1.f - Quad) * (1.f - Hold) * (1.f - Relax);
+	const float Gun = (1.f - Hold) * (1.f - Quad) * (1.f - Climb) * (1.f - Relax);
 	const float HoldW = Hold * (1.f - Quad) * (1.f - Climb);
-	Rot("upperarm_l", Yaw(14.f * Gun + 22.f * HoldW) * Lean(AimLean + 2.f * FMath::Abs(S) * Walk - In.RecoilAlpha * 8.f - 18.f * HoldW));
-	Rot("upperarm_r", Yaw(-14.f * Gun - 22.f * HoldW) * Lean(AimLean + 2.f * FMath::Abs(S) * Walk - In.RecoilAlpha * 8.f - 18.f * HoldW));
-	Rot("lowerarm_l", Yaw(10.f * Gun + 28.f * HoldW));
-	Rot("lowerarm_r", Yaw(-10.f * Gun - 28.f * HoldW));
+	const float AimA = AimW * Gun;
+	// Pronto (arma na altura do peito, cotovelos dobrados) -> mirando (braços esticados à frente, arma na altura do rosto)
+	const float Raise = -32.f * Gun - 30.f * AimA;           // ombro: levanta o braço para frente
+	const float Inward = 14.f * Gun + 10.f * AimA;           // mãos se encontram no meio
+	Rot("upperarm_l", Yaw(Inward + 22.f * HoldW) * Lean(Raise + AimLean + 2.f * FMath::Abs(S) * Walk * (1.f - AimA) - In.RecoilAlpha * 8.f - 18.f * HoldW));
+	Rot("upperarm_r", Yaw(-Inward - 22.f * HoldW) * Lean(Raise + AimLean + 2.f * FMath::Abs(S) * Walk * (1.f - AimA) - In.RecoilAlpha * 8.f - 18.f * HoldW));
+	Rot("lowerarm_l", Yaw(10.f * Gun + 28.f * HoldW) * Lean(-22.f * Gun * (1.f - AimA) + 10.f * AimA));
+	Rot("lowerarm_r", Yaw(-10.f * Gun - 28.f * HoldW) * Lean(-22.f * Gun * (1.f - AimA) + 10.f * AimA));
 	Rot("chest", Lean(-In.RecoilAlpha * 5.f));
+	// sem arma: braços soltos ao lado do corpo, balançando ao andar e correr
+	if (Relax > 0.001f)
+	{
+		const float Swing = (28.f + 22.f * SprintW) * S * Walk;
+		Rot("upperarm_l", Roll(-12.f * Relax) * Lean((Swing + 4.f * Breath) * Relax));
+		Rot("upperarm_r", Roll(12.f * Relax) * Lean((-Swing - 4.f * Breath) * Relax));
+		Rot("lowerarm_l", Lean(-14.f * Relax));
+		Rot("lowerarm_r", Lean(-14.f * Relax));
+	}
 
 	// ---- Quatro patas: corpo deita para frente e galopa -------------------
 	if (Run > 0.001f)

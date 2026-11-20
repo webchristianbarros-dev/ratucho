@@ -1,4 +1,5 @@
 #include "Characters/RatCharacter.h"
+#include "Game/RatSettings.h"
 
 #include "AI/RatBotController.h"
 #include "Camera/CameraComponent.h"
@@ -742,7 +743,7 @@ void ARatCharacter::Input_Look(const FInputActionValue& Value)
 {
 	// mirando: bem mais devagar (luneta do rifle ainda mais) para acertar com calma
 	const float AimSlow = FMath::Lerp(1.f, (Weapon && Weapon->GetWeaponType() == ERatWeaponType::Rifle) ? 0.3f : 0.6f, AimBlend);
-	const FVector2D V = Value.Get<FVector2D>() * LookSensitivity * AimSlow;
+	const FVector2D V = Value.Get<FVector2D>() * LookSensitivity * RatSettings::Get().MouseSensitivity * AimSlow;
 	if (!V.IsNearlyZero(0.01f)) { LastLookInputTime = GetWorld()->GetTimeSeconds(); }
 	AddControllerYawInput(V.X);
 	AddControllerPitchInput(V.Y);
@@ -833,6 +834,8 @@ void ARatCharacter::Tick(float DeltaSeconds)
 		const bool bScope = Weapon && Weapon->GetWeaponType() == ERatWeaponType::Rifle;
 		FollowCamera->SetFieldOfView(FMath::Lerp(DefaultFOV, bScope ? 22.f : 62.f, AimBlend));
 		CameraBoom->TargetArmLength = FMath::Lerp(DefaultArm, bScope ? 90.f : 140.f, AimBlend);
+		// mirando: câmera por cima do ombro direito (a cabeça grande do rato não tapa a mira)
+		CameraBoom->SocketOffset = FMath::Lerp(FVector(0.f, 38.f, 34.f), FVector(0.f, 64.f, 30.f), AimBlend);
 		if (bAim && !bCombatFacing) { SetCombatFacing(true); }
 	}
 	// Dirigindo (local): câmera de perseguição — volta para trás do veículo quando o mouse fica parado,
@@ -951,7 +954,8 @@ void ARatCharacter::Tick(float DeltaSeconds)
 	if (IsLocallyControlled() && FollowCamera && Puppet)
 	{
 		const FVector Head = Puppet->GetComponentLocation() + FVector(0.f, 0.f, 45.f);
-		const bool bTooClose = FVector::Dist(FollowCamera->GetComponentLocation(), Head) < 70.f;
+		const bool bScoped = bAiming && Weapon && Weapon->GetWeaponType() == ERatWeaponType::Rifle && AimBlend > 0.6f;   // luneta: só a mira
+		const bool bTooClose = bScoped || FVector::Dist(FollowCamera->GetComponentLocation(), Head) < 70.f;
 		if (bTooClose != bHiddenForCamera)
 		{
 			bHiddenForCamera = bTooClose;
@@ -1002,6 +1006,8 @@ void ARatCharacter::UpdateAnimation(float DeltaSeconds)
 	In.RecoilAlpha = FMath::Clamp(1.f - static_cast<float>(GetWorld()->GetTimeSeconds() - LastFireVisualTime) / 0.18f, 0.f, 1.f);
 	In.AimPitch = FRotator::NormalizeAxis(GetBaseAimRotation().Pitch);
 	In.bCarryingCheese = bCarryingCheese;
+	// mirando ou atirando: braços esticados e arma na altura do rosto (fica assim um instante depois do tiro)
+	In.bAiming = bAiming || GetWorld()->GetTimeSeconds() - LastFireVisualTime < 0.9;
 	Puppet->UpdatePuppet(In, DeltaSeconds);
 
 	if (WeaponMesh)

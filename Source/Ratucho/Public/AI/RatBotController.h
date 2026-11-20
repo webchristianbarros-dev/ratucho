@@ -98,6 +98,9 @@ private:
 	FVector StuckCheckPos = FVector::ZeroVector;
 	double StuckCheckTime = 0.0;
 	double UnstickUntil = -1.0;
+	// sem caminho pela malha (alvo encostado num móvel): anda reto até ele por um instante
+	FVector DirectSteerTarget = FVector::ZeroVector;
+	double DirectSteerUntil = -1.0;
 	FVector UnstickDir = FVector::ZeroVector;
 	void UpdateStuck(class ARatCharacter* Self, double Now);
 	FVector WanderDest = FVector::ZeroVector;

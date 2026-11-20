@@ -34,6 +34,11 @@ public:
 	/** Alterna Baixo → Médio → Alto e aplica. Retorna o novo rótulo. */
 	FText CycleGraphicsQuality();
 	FText GetGraphicsQualityLabel() const;
+	/** Tela cheia / janela. */
+	void ToggleFullscreen();
+	bool IsFullscreen() const;
+	/** Endereço da última tentativa de entrar na partida de um amigo (para avisar se falhou). */
+	static FString LastJoinAddress;
 
 	void QuitGame();
 

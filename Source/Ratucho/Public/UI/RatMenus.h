@@ -55,13 +55,18 @@ public:
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
-	enum EPage : int32 { Intro = 0, Home = 1, Setup = 2, Loading = 3 };
+	enum EPage : int32 { Intro = 0, Home = 1, Setup = 2, Loading = 3, Settings = 4 };
 
 private:
 	TSharedRef<SWidget> BuildIntro();
 	TSharedRef<SWidget> BuildHome();
 	TSharedRef<SWidget> BuildSetup();
 	TSharedRef<SWidget> BuildLoading();
+	TSharedRef<SWidget> BuildSettings();
+	/** Linha de configuração: nome à esquerda, controle à direita. */
+	TSharedRef<SWidget> SettingRow(const FText& Name, const TSharedRef<SWidget>& Control);
+	/** Botãozinho de tábua (menos, mais, setas) das configurações. */
+	TSharedRef<SWidget> SmallPlank(const TAttribute<FText>& Label, TFunction<void()> OnClick, float Width = 64.f);
 	TSharedRef<SWidget> BuildShowcase();
 	TSharedRef<SWidget> BuildWardrobe();
 	TSharedRef<SWidget> BuildSlotGrid(int32 Slot);
@@ -98,4 +103,7 @@ private:
 	int32 CharacterIdx = 0;
 	int32 WardrobeSlot = 0;
 	int32 Acc[5] = { -1, -1, -1, -1, -1 };   // cabeça, olhos, pescoço, roupa de cima, roupa de baixo
+	int32 WaitingBind = -1;   // configurações: esperando a nova tecla desta ação
+	FText StatusMsg;          // aviso no início (ex.: não achou a partida do amigo)
+	void CaptureBind(const FKey& Key);
 };

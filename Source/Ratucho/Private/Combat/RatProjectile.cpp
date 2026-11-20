@@ -220,7 +220,9 @@ void ARatProjectile::Tick(float DeltaSeconds)
 	{
 		// Rastro cresce até ~140 cm nos primeiros instantes (não aparece "atrás" da arma) e segue o voo.
 		TrailAge += DeltaSeconds;
-		const float Len = FMath::Min(140.f, TrailAge * GetVelocity().Size() * 0.9f);
+		// rastro (traçante) proporcional à velocidade: as balas rápidas deixam um risco comprido
+		const float MaxLen = FMath::Clamp(GetVelocity().Size() * 0.03f, 140.f, 650.f);
+		const float Len = FMath::Min(MaxLen, TrailAge * GetVelocity().Size() * 0.9f);
 		const float Thick = Visual.Weapon == ERatWeaponType::Rifle ? 0.035f : (Visual.Weapon == ERatWeaponType::KetchupCannon ? 0.09f : 0.065f);
 		Trail->SetRelativeScale3D(FVector(Thick, Thick, FMath::Max(0.01f, Len / 100.f)));
 		Trail->SetRelativeLocation(FVector(-Len * 0.5f - 6.f, 0.f, 0.f));

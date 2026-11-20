@@ -57,6 +57,7 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> ColorRT;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> UIMaterial;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> SkinMIDs;
+	UPROPERTY(Transient) TArray<TObjectPtr<UObject>> Preloaded;   // roupas/acessórios carregados na abertura
 
 private:
 	void ApplyLook();
@@ -67,6 +68,7 @@ private:
 	int32 Weapon = 0;
 	bool bDirty = true;
 	bool bLive = false;
+	int32 CaptureParity = 0;
 	float FacingYaw = 0.f;
 
 	// pequenas "cenas" do rato no menu

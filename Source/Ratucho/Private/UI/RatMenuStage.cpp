@@ -146,7 +146,36 @@ void ARatMenuStage::BeginPlay()
 	}
 	ApplyLook();
 	ChooseAct();
-	UE_LOG(LogTemp, Verbose, TEXT("[Stage] %s pronto: material=%s malha=%s"), *GetName(), *GetNameSafe(UIMaterial), *GetNameSafe(Puppet->GetSkinnedAsset()));
+	// os estúdios se revezam na filmagem (um por quadro): o menu não engasga com duas capturas por quadro
+	static int32 StageCounter = 0;
+	CaptureParity = StageCounter++ % 2;
+	// carrega de uma vez (durante a abertura) todas as roupas e acessórios: escolher um item não trava o menu
+	static TWeakObjectPtr<UWorld> PreloadWorld;   // uma vez a cada vez que o menu abre
+	if (PreloadWorld.Get() != GetWorld())
+	{
+		PreloadWorld = GetWorld();
+		const double T0 = FPlatformTime::Seconds();
+		for (int32 C = 0; C < 3; ++C)
+		{
+			const FString Rat = RatuchoDefaults::CharacterAssetName(static_cast<ERatCharacterType>(C));
+			for (int32 S = 0; S < 5; ++S)
+			{
+				const TArrayView<const FRatAccessory> Cat = RatuchoDefaults::Accessories(S);
+				for (int32 i = 0; i < Cat.Num(); ++i)
+				{
+					const FString Path = S < 3
+						? FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Accessories/SM_Acc_%s_%s.SM_Acc_%s_%s"), Cat[i].Id, *Rat, Cat[i].Id, *Rat)
+						: FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Garments/SK_Garment_%s_%s.SK_Garment_%s_%s"), Cat[i].Id, *Rat, Cat[i].Id, *Rat);
+					if (UObject* O = LoadObject<UObject>(nullptr, *Path)) { Preloaded.Add(O); }
+					if (S >= 3)
+					{
+						if (UTexture* T = RatuchoDefaults::ClothSkinLayer(S - 3, i, Rat)) { Preloaded.Add(T); }
+					}
+				}
+			}
+		}
+		UE_LOG(LogTemp, Display, TEXT("[Stage] %d itens de roupa pré-carregados em %.2f s"), Preloaded.Num(), FPlatformTime::Seconds() - T0);
+	}
 }
 
 void ARatMenuStage::SetLook(int32 InCharacter, const int32 (&InAcc)[5], int32 InWeapon)
@@ -160,7 +189,7 @@ void ARatMenuStage::SetLook(int32 InCharacter, const int32 (&InAcc)[5], int32 In
 void ARatMenuStage::SetLive(bool bInLive)
 {
 	bLive = bInLive;
-	CaptureColor->bCaptureEveryFrame = bLive;
+	CaptureColor->bCaptureEveryFrame = false;   // filma no Tick, em quadros alternados
 	SetActorTickEnabled(bLive);
 	Puppet->SetComponentTickEnabled(bLive);
 }
@@ -217,6 +246,7 @@ void ARatMenuStage::ApplyLook()
 	// arma na mão
 	const int32 W = FMath::Clamp(Weapon, 0, 3);
 	if (WeaponMeshes.IsValidIndex(W) && WeaponMeshes[W]) { WeaponMesh->SetStaticMesh(WeaponMeshes[W]); }
+	WeaponMesh->SetVisibility(false);   // no menu o rato fica de mãos livres (a arma aparece só na partida)
 	const FRatWeaponArt& Art = RatuchoDefaults::WeaponArt(static_cast<ERatWeaponType>(W));
 	const FQuat R(FVector::UpVector, FMath::DegreesToRadians(Art.Yaw));
 	WeaponGripFix = FTransform(R, R.RotateVector(-Art.Grip));
@@ -225,7 +255,8 @@ void ARatMenuStage::ApplyLook()
 void ARatMenuStage::ChooseAct()
 {
 	// sorteia a próxima "cena" (parado aparece mais, para não ficar agitado demais)
-	static const EAct Bag[] = { EAct::Idle, EAct::Idle, EAct::LookAround, EAct::Hop, EAct::Spin, EAct::Strut, EAct::ShowOff, EAct::LookAround };
+	// no menu o rato está sem arma (mãos livres): sem a cena de atirar
+	static const EAct Bag[] = { EAct::Idle, EAct::Idle, EAct::LookAround, EAct::Hop, EAct::Spin, EAct::Strut, EAct::Strut, EAct::LookAround };
 	EAct Next = Bag[FMath::RandRange(0, UE_ARRAY_COUNT(Bag) - 1)];
 	if (Next == Act && Next != EAct::Idle) { Next = EAct::Idle; }
 	Act = Next;
@@ -253,6 +284,7 @@ void ARatMenuStage::Tick(float DeltaSeconds)
 
 	FRatPoseInput In;
 	In.WalkSpeed = 440.f;
+	In.bUnarmed = true;   // menu: mãos livres, braços relaxados
 	float Yaw = 28.f + FacingYaw;   // 3/4, como os retratos
 	float Lift = 0.f;
 	switch (Act)
@@ -290,4 +322,8 @@ void ARatMenuStage::Tick(float DeltaSeconds)
 	Spin->SetRelativeLocationAndRotation(FVector(0.f, 0.f, Lift), FRotator(0.f, Yaw, 0.f));
 	Puppet->UpdatePuppet(In, Dt);
 	WeaponMesh->SetRelativeTransform(WeaponGripFix * Puppet->GetWeaponTransform());
+	if (bLive && (GFrameCounter + CaptureParity) % 2 == 0)
+	{
+		CaptureColor->CaptureSceneDeferred();
+	}
 }

@@ -172,6 +172,13 @@ void ARatVehicle::ServerEnter(ARatCharacter* Rat)
 	DriveInput = FVector2D::ZeroVector;
 	bBoostHeld = false;
 	Box->IgnoreActorWhenMoving(Rat, true);
+	// parado: vira para onde o jogador está olhando (o W anda para a frente da tela, não "para trás" do skate)
+	if (FMath::Abs(Speed) < 150.f)
+	{
+		const float LookYaw = Rat->GetBaseAimRotation().Yaw;
+		SetActorRotation(FRotator(0.f, LookYaw, 0.f), ETeleportType::TeleportPhysics);
+		Speed = 0.f;
+	}
 	Rat->SetDrivenVehicle(this);
 	AttachDriverLocal();
 	{

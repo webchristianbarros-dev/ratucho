@@ -18,6 +18,8 @@ struct FRatPoseInput
 	float RecoilAlpha = 0.f;    // 0..1 logo após atirar
 	float AimPitch = 0.f;       // graus (+ = olhando para cima)
 	bool bCarryingCheese = false; // queijo nas mãos à frente (andando) / nas costas (correndo ou escalando)
+	bool bAiming = false;       // mirando (ou acabou de atirar): braços esticados, arma na altura do rosto
+	bool bUnarmed = false;      // sem arma (menu): braços soltos e relaxados
 };
 
 /**
@@ -76,6 +78,9 @@ private:
 	float Dead = 0.f;
 	float ClimbPhase = 0.f;
 	float Hold = 0.f;   // segurando o queijo à frente
+	float AimW = 0.f;   // mirando
+	float SprintW = 0.f; // corrida em pé (a de quatro patas deformava a malha)
+	float Relax = 0.f;  // sem arma
 	FTransform WeaponXf;
 	FTransform CheeseXf;
 };

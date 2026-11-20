@@ -1,4 +1,5 @@
 #include "Game/RatuchoMenuGameMode.h"
+#include "Game/RatSettings.h"
 
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -26,6 +27,7 @@ ARatuchoMenuGameMode::ARatuchoMenuGameMode()
 void ARatMenuPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	RatSettings::ApplyAudio(GetWorld());
 	if (!IsLocalController() || !GEngine || !GEngine->GameViewport)
 	{
 		return;
@@ -118,9 +120,33 @@ void ARatMenuPlayerController::JoinMatch(const FString& Address, int32 Weapon, i
 	{
 		Addr = TEXT("127.0.0.1");
 	}
+	LastJoinAddress = Addr;
 	const FString URL = FString::Printf(TEXT("%s?Weapon=%d?Char=%d?Head=%d?Eyes=%d?Neck=%d?Top=%d?Bottom=%d"), *Addr, Weapon, CharacterIndex, Head, Eyes, Neck, Top, Bottom);
 	UE_LOG(LogRatucho, Display, TEXT("Conectando em %s"), *URL);
 	ClientTravel(URL, TRAVEL_Absolute);
+}
+
+FString ARatMenuPlayerController::LastJoinAddress;
+
+void ARatMenuPlayerController::ToggleFullscreen()
+{
+	if (UGameUserSettings* GUS = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+	{
+		const bool bFull = GUS->GetFullscreenMode() != EWindowMode::Windowed;
+		GUS->SetFullscreenMode(bFull ? EWindowMode::Windowed : EWindowMode::WindowedFullscreen);
+		if (!bFull)
+		{
+			GUS->SetScreenResolution(GUS->GetDesktopResolution());
+		}
+		GUS->ApplySettings(false);
+		GUS->SaveSettings();
+	}
+}
+
+bool ARatMenuPlayerController::IsFullscreen() const
+{
+	const UGameUserSettings* GUS = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	return GUS && GUS->GetFullscreenMode() != EWindowMode::Windowed;
 }
 
 FText ARatMenuPlayerController::GetGraphicsQualityLabel() const
