@@ -449,7 +449,7 @@ TSharedRef<SWidget> SRatMainMenu::BuildHome()
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f)
 			[
 				ImageButton(TEXT("T_M_Plank"), PlankSize,
-					RatMenu::Label(LOCTEXT("JoinLan", "ENTRAR NA PARTIDA (LAN)"), 28),
+					RatMenu::Label(LOCTEXT("JoinLan", "ENTRAR NA PARTIDA"), 28),
 					[this]() { bJoinMode = true; GoTo(Setup); })
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 6.f)

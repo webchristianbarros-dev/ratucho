@@ -94,6 +94,54 @@ void ARatBotController::Tick(float DeltaSeconds)
 		Think();
 	}
 	HandleCombat(CurrentTarget.Get(), DeltaSeconds);
+	UpdateStuck(Rat, Now);
+}
+
+void ARatBotController::UpdateStuck(ARatCharacter* Self, double Now)
+{
+	if (!Self || Self->GetDrivenVehicle())
+	{
+		StuckCheckTime = Now;
+		StuckCheckPos = Self ? Self->GetActorLocation() : FVector::ZeroVector;
+		return;
+	}
+	if (Now < UnstickUntil)
+	{
+		Self->AddMovementInput(UnstickDir, 1.f);
+		return;
+	}
+	if (Now - StuckCheckTime < 2.5)
+	{
+		return;
+	}
+	const FVector Pos = Self->GetActorLocation();
+	const bool bWantsToMove = CurrentMoveDest.X < MAX_flt * 0.5f && FVector::Dist2D(Pos, CurrentMoveDest) > 200.f;
+	const bool bStuck = bWantsToMove && FVector::Dist2D(Pos, StuckCheckPos) < 40.f;
+	StuckCheckTime = Now;
+	StuckCheckPos = Pos;
+	if (!bStuck)
+	{
+		return;
+	}
+	// sai do canto: vai para o ponto de navegação mais próximo (nasceu fora da malha ou encalhou num móvel);
+	// se já está na malha, anda direto para o destino com um desvio para o lado
+	FVector Toward = CurrentMoveDest;
+	if (UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+	{
+		FNavLocation OnNav;
+		if (Nav->ProjectPointToNavigation(Pos, OnNav, FVector(600.f, 600.f, 300.f)) && FVector::Dist2D(OnNav.Location, Pos) > 30.f)
+		{
+			Toward = OnNav.Location;
+		}
+	}
+	FVector Dir = (Toward - Pos).GetSafeNormal2D();
+	const FVector Side = FVector::CrossProduct(Dir, FVector::UpVector) * (FMath::RandBool() ? 1.f : -1.f);
+	UnstickDir = (Dir + Side * FMath::FRandRange(0.3f, 0.8f)).GetSafeNormal2D();
+	UnstickUntil = Now + 1.0;
+	WanderUntil = 0.0;                         // escolhe outro passeio
+	CurrentMoveDest = FVector(MAX_flt);         // força pedir um caminho novo
+	StopMovement();
+	UE_LOG(LogRatucho, Verbose, TEXT("[Bot] %s preso em %s: desencalhando"), *Self->GetName(), *Pos.ToCompactString());
 }
 
 void ARatBotController::Think()

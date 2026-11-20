@@ -926,6 +926,24 @@ void ARatCharacter::Tick(float DeltaSeconds)
 
 	UpdateAnimation(DeltaSeconds);
 
+	// câmera encostada (parede atrás): não desenha o próprio rato para o dono, senão a orelha tapa a tela
+	if (IsLocallyControlled() && FollowCamera && Puppet)
+	{
+		const FVector Head = Puppet->GetComponentLocation() + FVector(0.f, 0.f, 45.f);
+		const bool bTooClose = FVector::Dist(FollowCamera->GetComponentLocation(), Head) < 70.f;
+		if (bTooClose != bHiddenForCamera)
+		{
+			bHiddenForCamera = bTooClose;
+			Puppet->SetOwnerNoSee(bTooClose);
+			TArray<USceneComponent*> Kids;
+			Puppet->GetChildrenComponents(true, Kids);
+			for (USceneComponent* K : Kids)
+			{
+				if (UPrimitiveComponent* P = Cast<UPrimitiveComponent>(K)) { P->SetOwnerNoSee(bTooClose); }
+			}
+		}
+	}
+
 	// Flash vermelho ao levar dano (emissivo no pelo).
 	if (DamageFlash > 0.f || bFlashActive)
 	{

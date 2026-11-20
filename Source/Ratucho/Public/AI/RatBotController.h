@@ -94,6 +94,12 @@ private:
 	double NextAimAdjust = 0.0;
 	FVector CurrentMoveDest = FVector(MAX_flt);
 	double LastMoveRequest = -100.0;
+	// preso: quase não saiu do lugar com um destino pedido -> anda direto por um instante e troca de objetivo
+	FVector StuckCheckPos = FVector::ZeroVector;
+	double StuckCheckTime = 0.0;
+	double UnstickUntil = -1.0;
+	FVector UnstickDir = FVector::ZeroVector;
+	void UpdateStuck(class ARatCharacter* Self, double Now);
 	FVector WanderDest = FVector::ZeroVector;
 	double WanderUntil = 0.0;
 	double CatFleeUntil = 0.0;

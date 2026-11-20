@@ -189,6 +189,7 @@ private:
 	/** Acessórios vestidos (cabeça, olhos, pescoço), presos aos ossos head/head/chest. */
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> AccessoryComps;
 	UPROPERTY() TArray<TObjectPtr<USkeletalMeshComponent>> ClothComps;   // roupa de cima e de baixo (3D)
+	bool bHiddenForCamera = false;   // rato escondido para o dono quando a câmera encosta nele
 	void ApplyAccessories();
 	FLinearColor FurColor = FLinearColor(0.5f, 0.45f, 0.42f);
 	float DamageFlash = 0.f;
