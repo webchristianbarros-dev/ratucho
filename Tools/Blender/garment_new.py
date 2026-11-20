@@ -26,9 +26,38 @@ SKIRT = {"PlaidSkirt"}
 
 
 def _ctx():
-    win = bpy.context.window_manager.windows[0]
-    area = next(a for a in win.screen.areas if a.type == "VIEW_3D")
-    return dict(window=win, area=area, region=next(r for r in area.regions if r.type == "WINDOW"), screen=win.screen)
+    wins = bpy.context.window_manager.windows
+    area = next((a for a in wins[0].screen.areas if a.type == "VIEW_3D"), None) if wins else None
+    if not area:                       # Blender sem janela (-b)
+        return {}
+    return dict(window=wins[0], area=area, region=next(r for r in area.regions if r.type == "WINDOW"), screen=wins[0].screen)
+
+
+# ratos finais (Tools/Blender/rat_tripo.py): pastas, prefixo e alturas das juntas (as faixas das roupas seguem o corpo)
+PREFIX = "GarmentNew"
+BODY_PREFIX = "SK_RatNew_"
+Z = {}
+
+
+def use_hq():
+    global NEW_DIR, TEX, FBX, PREFIX, BODY_PREFIX
+    NEW_DIR = os.path.join(ROOT, "Blender", "Characters", "RatHQ")
+    TEX = os.path.join(ROOT, "Textures", "Characters", "RatHQ", "Garments")
+    FBX = os.path.join(ROOT, "Export", "FBX", "Characters", "RatHQ", "Garments")
+    PREFIX = "GarmentHQ"; BODY_PREFIX = ""
+    rt = {}
+    exec(open(os.path.join(os.path.dirname(ROOT), "Tools", "Blender", "rat_tripo.py"), encoding="utf-8").read().split("if __name__")[0], rt)
+    for r, j in rt["J"].items():
+        Z[r] = dict(hip=j["hip"][2], knee=j["knee"][2], ankle=j["ankle"][2], wrist=j["wrist"][2], neck=j["neck"][1])
+
+
+def _z(rat):
+    """Faixas de altura (rato antigo como padrão)."""
+    if rat in Z:
+        z = Z[rat]
+        return dict(top=(z["hip"] - 0.005, z["neck"] - 0.012), hand=z["wrist"] + 0.01,
+                    long=z["ankle"] - 0.005, short=z["knee"] - 0.01, bottom_top=z["hip"] + 0.065, skirt=z["hip"] + 0.03)
+    return dict(top=(0.17, 0.41), hand=0.19, long=0.035, short=0.075, bottom_top=0.235, skirt=0.2)
 
 
 def _load(path):
@@ -66,7 +95,7 @@ def garment_image(item):
     mean = (rgb * al).sum(axis=(0, 1)) / max(float(al.sum()), 1e-3)
     tex[..., :3] = np.where(al > 0.05, rgb / np.maximum(al, 1e-3), mean)
     tex[..., 3] = 1.0   # opaca: o PNG zerava a cor onde a transparência era total (laterais pretas)
-    name = "T_GarmentNew_%s_D" % item
+    name = "T_%s_%s_D" % (PREFIX, item)
     im = bpy.data.images.get(name) or bpy.data.images.new(name, tex.shape[1], tex.shape[0], alpha=True)
     im.scale(tex.shape[1], tex.shape[0])
     im.pixels.foreach_set(np.clip(tex, 0, 1).ravel())
@@ -98,10 +127,10 @@ def build(rat_name, item, body, arm):
             bad |= {"upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r"}
         elif sl == "short":
             bad |= {"lowerarm_l", "lowerarm_r"}
-        zmin, zmax = 0.17, 0.41
+        zmin, zmax = _z(rat_name)["top"]
     else:
         bad = never | {"upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r", "chest"} | (set() if item in LONG else {"calf_l", "calf_r"})
-        zmin, zmax = (0.035 if item in LONG else 0.075), 0.235
+        zz = _z(rat_name); zmin, zmax = (zz["long"] if item in LONG else zz["short"]), zz["bottom_top"]
     ok = None
     dom = _dominant(body)
     me0 = body.data
@@ -113,7 +142,7 @@ def build(rat_name, item, body, arm):
         c = p.center
         if not (zmin <= c.z <= zmax):
             continue
-        if kind == "top" and dom[vs[0]] in ("upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r") and c.z < 0.19:
+        if kind == "top" and dom[vs[0]] in ("upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r") and c.z < _z(rat_name)["hand"]:
             continue   # nada da mão
         keep.add(p.index)
     bm = bmesh.new(); bm.from_mesh(me0)
@@ -146,7 +175,7 @@ def build(rat_name, item, body, arm):
         v.co += v.normal * lift
     border = [v for v in bm.verts if v.is_boundary]
     bmesh.ops.smooth_vert(bm, verts=border, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-    me = bpy.data.meshes.new("SK_GarmentNew_%s_%s" % (item, rat_name)); bm.to_mesh(me); bm.free()
+    me = bpy.data.meshes.new("SK_%s_%s_%s" % (PREFIX, item, rat_name)); bm.to_mesh(me); bm.free()
     ob = bpy.data.objects.new(me.name, me); bpy.context.scene.collection.objects.link(ob)
     # mesmos grupos de pesos do corpo (os vértices são cópia dos do corpo)
     for g in body.vertex_groups:
@@ -159,7 +188,7 @@ def build(rat_name, item, body, arm):
     if item in SKIRT:
         # saia: abre em sino a partir do quadril e fica presa só no quadril
         for v in me.vertices:
-            k = max(0.0, (0.2 - v.co.z) / 0.12)
+            k = max(0.0, (_z(rat_name)["skirt"] - v.co.z) / 0.12)
             r = Vector((v.co.x, v.co.y - 0.01, 0)); v.co += r.normalized() * 0.05 * k if r.length > 1e-4 else Vector()
         for g in list(ob.vertex_groups):
             ob.vertex_groups.remove(g)
@@ -194,7 +223,7 @@ def export(ob, arm):
 
 def build_garments(rat_name, items=None, do_export=True):
     bpy.ops.wm.open_mainfile(filepath=os.path.join(NEW_DIR, rat_name + ".blend"))
-    body = bpy.data.objects["SK_RatNew_" + rat_name]; arm = bpy.data.objects["Armature"]
+    body = bpy.data.objects[BODY_PREFIX + rat_name]; arm = bpy.data.objects["Armature"]
     made = []
     for it in (items or (TOPS + BOTTOMS)):
         ob = build(rat_name, it, body, arm)

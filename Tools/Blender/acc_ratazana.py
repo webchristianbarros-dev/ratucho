@@ -35,8 +35,13 @@ SLOTS = {"head": [k for k, v in ITEMS.items() if v[2] == "head"], "eyes": [k for
 
 
 def _ctx():
-    win = bpy.context.window_manager.windows[0]
-    area = next(a for a in win.screen.areas if a.type == "VIEW_3D")
+    wins = bpy.context.window_manager.windows
+    if not wins:                       # Blender sem janela (-b): não precisa de contexto de viewport
+        return {}
+    win = wins[0]
+    area = next((a for a in win.screen.areas if a.type == "VIEW_3D"), None)
+    if not area:
+        return {}
     return dict(window=win, area=area, region=next(r for r in area.regions if r.type == "WINDOW"), screen=win.screen)
 
 
@@ -140,12 +145,15 @@ LENS_GAP = {"Goggles": 0.021}   # m à frente do rosto (o olho saltado do rato a
 
 def place(ob, item, H):
     pid, xcut, slot, width, yaw = ITEMS[item]
+    width = width * H.get("scale", 1.0) * (H.get("hat", 1.0) if slot == "head" else 1.0)
     a, b = _bbox(ob)
     k = width / max(b.x - a.x, 1e-6)
     M = Matrix.Scale(k, 4)
     hgt = (b.z - a.z) * k
     if slot == "head":
         T = Vector((H["cx"], H["cy"] + 0.0, H["ztop"] - SINK.get(item, 0.6) * hgt))
+        if "hat" in H:      # ratos finais: a borda do chapéu fica acima das sobrancelhas (não cobre os olhos)
+            T.z = max(T.z, H["zeye"] + 0.042)
     elif slot == "eyes":
         depth = (b.y - a.y) * k
         T = Vector((H["cx"], H["yfront"] - 0.008 + depth / 2 - (b.y - a.y) * k / 2 + ((a.y + b.y) / 2) * -k, H["zeye"] - hgt / 2))
@@ -156,7 +164,7 @@ def place(ob, item, H):
             front = [v.co for v in ob.data.vertices if v.co.y < a.y + 0.35 * (b.y - a.y)]
             fx0 = min(p.x for p in front); fx1 = max(p.x for p in front)
             fz = sum(p.z for p in front) / len(front)
-            k = LENS_FRONT[item] / max(fx1 - fx0, 1e-6)
+            k = LENS_FRONT[item] * H.get("scale", 1.0) / max(fx1 - fx0, 1e-6)
             M = Matrix.Scale(k, 4)
             T = Vector((H["cx"] - k * (fx0 + fx1) / 2, H["yfront"] - LENS_GAP.get(item, 0.006) - a.y * k, H["zeye"] - fz * k))
     else:
@@ -170,7 +178,7 @@ SCARVES = ("RedScarf", "BlueScarf")
 def measure_neck(rat, H):
     """Elipse do pescoço do rato (na altura do lenço) em volta do centro do pescoço."""
     P = [v.co for v in rat.data.vertices]
-    z0, z1 = 0.405, 0.44
+    z0, z1 = H.get("neck_band", (0.405, 0.44))
     band = [p for p in P if z0 <= p.z <= z1 and abs(p.x - H["nx"]) < 0.16 and abs(p.y - H["ny"]) < 0.16]
     xs = sorted(p.x for p in band); ys = sorted(p.y for p in band)
     rx = (xs[int(len(xs) * 0.97)] - xs[int(len(xs) * 0.03)]) / 2
@@ -250,12 +258,43 @@ def measure_head_new(o):
     return {"cx": 0.0, "cy": -0.005, "ztop": ztop, "yfront": yfront, "zeye": 0.548, "nx": nx, "ny": ny, "zneck": 0.385}
 
 
-def fit_and_export(render_layers=True, only=None, new_rats=False):
+HQ_DIR = os.path.join(CHAR, "RatHQ")
+# ratos finais (Tripo): olhos, topo do crânio (sem topete/cabelo) e pescoço medidos nas vistas de frente/lado
+HQ_HEAD = {"Pedrinho": dict(zeye=0.583, ztop=0.697, zneck=0.425, hat=1.22),
+           "Nina": dict(zeye=0.592, ztop=0.69, zneck=0.455),
+           "Juno": dict(zeye=0.6, ztop=0.673, zneck=0.44)}
+HEAD_W_REF = 0.265      # largura da cabeça (bochechas) dos ratos para os quais as larguras dos itens foram ajustadas
+
+
+def measure_head_hq(o, r):
+    P = [v.co.copy() for v in o.data.vertices]
+    h = HQ_HEAD[r]; ze = h["zeye"]
+    face = [p for p in P if abs(p.x) < 0.1 and abs(p.z - ze) < 0.02]
+    yfront = min(p.y for p in face)
+    band = [p for p in P if ze <= p.z <= h["ztop"] and abs(p.x) < 0.1]
+    cy = (min(p.y for p in band) + max(p.y for p in band)) / 2
+    cheek = sorted(p.x for p in P if abs(p.z - (ze - 0.04)) < 0.01 and p.y < cy + 0.06)
+    head_w = cheek[int(len(cheek) * 0.98)] - cheek[int(len(cheek) * 0.02)]
+    neck = [p for p in P if abs(p.z - h["zneck"]) < 0.012]
+    nx = (min(p.x for p in neck) + max(p.x for p in neck)) / 2
+    ny = (min(p.y for p in neck) + max(p.y for p in neck)) / 2
+    return {"cx": 0.0, "cy": cy, "ztop": h["ztop"], "yfront": yfront, "zeye": ze, "nx": nx, "ny": ny,
+            "zneck": h["zneck"] - 0.02, "scale": head_w / HEAD_W_REF, "hat": h.get("hat", 1.0), "neck_band": (h["zneck"] - 0.03, h["zneck"] + 0.005)}
+
+
+def fit_and_export(render_layers=True, only=None, new_rats=False, hq=False):
     os.makedirs(FBX, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=os.path.join(ENV, "Acc_Items.blend"))
     items = {o.name[4:]: o for o in bpy.data.objects if o.name.startswith("Acc_")}
     _drop_small_islands(items["GreenCap"])
-    if new_rats:
+    if hq:
+        for r in RATS:
+            with bpy.data.libraries.load(os.path.join(HQ_DIR, r + ".blend")) as (src, dst):
+                dst.objects = [r]
+            o = dst.objects[0]; bpy.context.scene.collection.objects.link(o)
+            o.modifiers.clear(); o.parent = None
+        heads = {r: measure_head_hq(bpy.data.objects[r], r) for r in RATS}
+    elif new_rats:
         # ratos novos (rat_model.py): cada um no seu .blend, na origem, em pose de referência
         for r in RATS:
             with bpy.data.libraries.load(os.path.join(NEW_DIR, r + ".blend")) as (src, dst):

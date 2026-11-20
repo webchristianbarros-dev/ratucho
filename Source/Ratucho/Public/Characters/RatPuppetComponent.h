@@ -20,6 +20,7 @@ struct FRatPoseInput
 	bool bCarryingCheese = false; // queijo nas mãos à frente (andando) / nas costas (correndo ou escalando)
 	bool bAiming = false;       // mirando (ou acabou de atirar): braços esticados, arma na altura do rosto
 	bool bUnarmed = false;      // sem arma (menu): braços soltos e relaxados
+	float GunLength = 20.f;     // cm da empunhadura até a boca do cano (posição da mão de apoio)
 };
 
 /**

@@ -82,9 +82,9 @@ ARatCharacter::ARatCharacter(const FObjectInitializer& ObjectInitializer)
 	Puppet->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
 	// Rato do Tripo convertido para o nosso esqueleto (mesmos nomes de ossos); cai para o rato antigo se faltar.
 	// RATAZANA: personagens próprios (Pedrinho, Nina, Juno), mesmo esqueleto; cada um com sua malha e material.
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkPedrinho(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Pedrinho.SK_RatNew_Pedrinho"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Nina.SK_RatNew_Nina"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Juno.SK_RatNew_Juno"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkPedrinho(TEXT("/Game/Ratucho/Characters/RatHQ/SK_RatHQ_Pedrinho.SK_RatHQ_Pedrinho"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/RatHQ/SK_RatHQ_Nina.SK_RatHQ_Nina"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/RatHQ/SK_RatHQ_Juno.SK_RatHQ_Juno"));
 	CharacterMeshes = { SkPedrinho.Object, SkNina.Object, SkJuno.Object };
 	if (SkPedrinho.Succeeded())
 	{
@@ -555,6 +555,7 @@ void ARatCharacter::UpdateWeaponVisual(ERatWeaponType WeaponType)
 	const FRatWeaponArt& Art = RatuchoDefaults::WeaponArt(WeaponType);
 	const FQuat R(FVector::UpVector, FMath::DegreesToRadians(Art.Yaw));
 	WeaponGripFix = FTransform(R, R.RotateVector(-Art.Grip));
+	HeldGunLength = FMath::Abs(Art.Muzzle.X - Art.Grip.X);
 }
 
 void ARatCharacter::PossessedBy(AController* NewController)
@@ -1008,6 +1009,7 @@ void ARatCharacter::UpdateAnimation(float DeltaSeconds)
 	In.bCarryingCheese = bCarryingCheese;
 	// mirando ou atirando: braços esticados e arma na altura do rosto (fica assim um instante depois do tiro)
 	In.bAiming = bAiming || GetWorld()->GetTimeSeconds() - LastFireVisualTime < 0.9;
+	In.GunLength = HeldGunLength;
 	Puppet->UpdatePuppet(In, DeltaSeconds);
 
 	if (WeaponMesh)

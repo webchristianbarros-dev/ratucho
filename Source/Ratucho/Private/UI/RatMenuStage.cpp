@@ -39,9 +39,9 @@ ARatMenuStage::ARatMenuStage()
 	Puppet->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));   // malha olha para +Y; o ator para +X (igual ao rato do jogo)
 	Puppet->SetCastShadow(true);
 
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkPedrinho(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Pedrinho.SK_RatNew_Pedrinho"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Nina.SK_RatNew_Nina"));
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/RatNew/SK_RatNew_Juno.SK_RatNew_Juno"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkPedrinho(TEXT("/Game/Ratucho/Characters/RatHQ/SK_RatHQ_Pedrinho.SK_RatHQ_Pedrinho"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkNina(TEXT("/Game/Ratucho/Characters/RatHQ/SK_RatHQ_Nina.SK_RatHQ_Nina"));
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SkJuno(TEXT("/Game/Ratucho/Characters/RatHQ/SK_RatHQ_Juno.SK_RatHQ_Juno"));
 	CharacterMeshes = { SkPedrinho.Object, SkNina.Object, SkJuno.Object };
 	if (SkPedrinho.Succeeded()) { Puppet->SetSkinnedAssetAndUpdate(SkPedrinho.Object); }
 
@@ -165,7 +165,7 @@ void ARatMenuStage::BeginPlay()
 				{
 					const FString Path = S < 3
 						? FString::Printf(TEXT("/Game/Ratucho/Characters/Ratazana/Accessories/SM_Acc_%s_%s.SM_Acc_%s_%s"), Cat[i].Id, *Rat, Cat[i].Id, *Rat)
-						: FString::Printf(TEXT("/Game/Ratucho/Characters/RatNew/Garments/SK_GarmentNew_%s_%s.SK_GarmentNew_%s_%s"), Cat[i].Id, *Rat, Cat[i].Id, *Rat);
+						: FString::Printf(TEXT("/Game/Ratucho/Characters/RatHQ/Garments/SK_GarmentHQ_%s_%s.SK_GarmentHQ_%s_%s"), Cat[i].Id, *Rat, Cat[i].Id, *Rat);
 					if (UObject* O = LoadObject<UObject>(nullptr, *Path)) { Preloaded.Add(O); }
 					if (S >= 3)
 					{
@@ -318,6 +318,29 @@ void ARatMenuStage::Tick(float DeltaSeconds)
 	default:
 		Yaw += 6.f * FMath::Sin(Time * 0.9f);
 		break;
+	}
+	// Teste da pegada/marcha (linha de comando): -RatMenuArmed [-RatMenuAim] [-RatMenuWalk|-RatMenuRun|-RatMenuJump] [-RatMenuYaw=90]
+	static const bool bArmedTest = FParse::Param(FCommandLine::Get(), TEXT("RatMenuArmed"));
+	if (bArmedTest)
+	{
+		static const bool bAimT = FParse::Param(FCommandLine::Get(), TEXT("RatMenuAim"));
+		static const bool bWalkT = FParse::Param(FCommandLine::Get(), TEXT("RatMenuWalk"));
+		static const bool bRunT = FParse::Param(FCommandLine::Get(), TEXT("RatMenuRun"));
+		static const bool bJumpT = FParse::Param(FCommandLine::Get(), TEXT("RatMenuJump"));
+		static float TestYaw = 28.f;
+		static const bool bYaw = FParse::Value(FCommandLine::Get(), TEXT("RatMenuYaw="), TestYaw);
+		In = FRatPoseInput();
+		In.WalkSpeed = 440.f;
+		In.bAiming = bAimT;
+		In.AimPitch = bAimT ? 5.f : 0.f;
+		In.GunLength = 25.f;
+		In.Speed2D = bRunT ? 680.f : (bWalkT ? 380.f : 0.f);
+		In.bSprintGait = bRunT;
+		In.bFalling = bJumpT;
+		In.VerticalSpeed = bJumpT ? 200.f : 0.f;
+		Yaw = bYaw ? TestYaw : 28.f;
+		Lift = bJumpT ? 18.f : 0.f;
+		WeaponMesh->SetVisibility(true);
 	}
 	Spin->SetRelativeLocationAndRotation(FVector(0.f, 0.f, Lift), FRotator(0.f, Yaw, 0.f));
 	Puppet->UpdatePuppet(In, Dt);

@@ -123,7 +123,7 @@ void RatuchoDefaults::ApplyCloth(USkeletalMeshComponent* Comp, USkinnedMeshCompo
 	USkeletalMesh* Mesh = nullptr;
 	if (Cat.IsValidIndex(Choice))
 	{
-		const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/RatNew/Garments/SK_GarmentNew_%s_%s.SK_GarmentNew_%s_%s"), Cat[Choice].Id, *Rat, Cat[Choice].Id, *Rat);
+		const FString Path = FString::Printf(TEXT("/Game/Ratucho/Characters/RatHQ/Garments/SK_GarmentHQ_%s_%s.SK_GarmentHQ_%s_%s"), Cat[Choice].Id, *Rat, Cat[Choice].Id, *Rat);
 		Mesh = LoadObject<USkeletalMesh>(nullptr, *Path);
 	}
 	if (Comp->GetSkeletalMeshAsset() != Mesh)

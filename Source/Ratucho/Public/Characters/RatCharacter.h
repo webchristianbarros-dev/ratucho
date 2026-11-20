@@ -115,6 +115,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Visual") TArray<TObjectPtr<UStaticMesh>> WeaponMeshAssets;
 	/** Correção da pegada da arma atual (mão no cabo, cano para a frente). */
 	FTransform WeaponGripFix = FTransform::Identity;
+	float HeldGunLength = 20.f;   // cm da empunhadura à boca (mão de apoio)
 
 protected:
 	virtual void BeginPlay() override;

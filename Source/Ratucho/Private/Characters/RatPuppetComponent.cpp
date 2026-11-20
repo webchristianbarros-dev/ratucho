@@ -84,7 +84,7 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 	Dead = FMath::FInterpTo(Dead, In.bDead ? 1.f : 0.f, Dt, 6.f);
 	Hold = FMath::FInterpTo(Hold, (In.bCarryingCheese && !In.bDead) ? 1.f : 0.f, Dt, 8.f);
 
-	const float CycleLen = FMath::Lerp(WalkCycleLength, RunCycleLength, Quad);
+	const float CycleLen = FMath::Lerp(WalkCycleLength * (1.f + 0.4f * SprintW), RunCycleLength, Quad);
 	Phase = FMath::Fmod(Phase + In.Speed2D / CycleLen * Dt * (1.f - Air * 0.8f), 2.f * PI);
 	ClimbPhase = FMath::Fmod(ClimbPhase + FMath::Abs(In.ClimbSpeed) / 25.f * Dt, 2.f * PI);
 
@@ -105,34 +105,33 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 	// ---- Bípede: passos curtos e rápidos, corpo balançando -----------------
 	// passos curtos de roedor: coxa avança, joelho dobra na volta, pé acompanha (sem patinar)
 	// correndo: passada mais longa e tronco inclinado para frente
-	const float LegA = 34.f * Walk * (1.f + 0.35f * SprintW);
+	const float LegA = 38.f * Walk * (1.f + 0.4f * SprintW);
+	const float Knee = (62.f + 25.f * SprintW) * Walk;
 	Rot("thigh_l", Lean(LegA * S));
 	Rot("thigh_r", Lean(-LegA * S));
-	Rot("calf_l", Lean(FMath::Max(0.f, -C) * 55.f * Walk));
-	Rot("calf_r", Lean(FMath::Max(0.f, C) * 55.f * Walk));
-	Rot("foot_l", Lean(-LegA * S * 0.6f));
-	Rot("foot_r", Lean(LegA * S * 0.6f));
-	// bob vertical suave (2x por ciclo) e balanço de quadril pequeno
-	Move3("pelvis", FVector(0.f, 0.f, (FMath::Abs(S) * 1.6f - 0.6f) * Walk));
+	Rot("calf_l", Lean(FMath::Max(0.f, -C) * Knee));
+	Rot("calf_r", Lean(FMath::Max(0.f, C) * Knee));
+	// pé: apoia chato no chão e "empurra" com a ponta ao sair (rolagem do passo)
+	Rot("foot_l", Lean(-LegA * S * 0.55f - FMath::Max(0.f, -C) * 22.f * Walk));
+	Rot("foot_r", Lean(LegA * S * 0.55f - FMath::Max(0.f, C) * 22.f * Walk));
+	// bob vertical (2x por ciclo; correndo quica mais) e balanço de quadril pequeno
+	Move3("pelvis", FVector(0.f, 0.f, (FMath::Abs(S) * (1.6f + 1.8f * SprintW) - 0.6f) * Walk));
 	Rot("pelvis", Roll(3.f * S * Walk) * Lean(5.f * Walk));
 	Rot("spine", Lean(4.f * Walk + 14.f * SprintW * Walk) * Yaw(-4.f * S * Walk));
 	Rot("head", Lean(-8.f * SprintW * Walk));   // olha para frente mesmo inclinado
 	Rot("chest", Yaw(3.f * S * Walk) * Lean(2.f * Breath * (1.f - Move)));
 	Rot("head", Lean(-6.f * Walk + 1.5f * Breath) * Roll(-2.f * S * Walk));
 
-	// braços: segurando a arma (mãos juntas à frente, mira acompanha a câmera) OU o queijo (abraçado à frente)
-	const float AimLean = -FMath::Clamp(In.AimPitch, -40.f, 40.f) * (0.5f + 0.4f * AimW) * (1.f - Quad) * (1.f - Hold) * (1.f - Relax);
-	const float Gun = (1.f - Hold) * (1.f - Quad) * (1.f - Climb) * (1.f - Relax);
+	// braços: a arma é segurada por IK (mais abaixo, depois da composição); aqui só o queijo (abraçado à frente)
+	const float Gun = (1.f - Hold) * (1.f - Quad) * (1.f - Climb) * (1.f - Relax) * (1.f - Dead);
 	const float HoldW = Hold * (1.f - Quad) * (1.f - Climb);
-	const float AimA = AimW * Gun;
-	// Pronto (arma na altura do peito, cotovelos dobrados) -> mirando (braços esticados à frente, arma na altura do rosto)
-	const float Raise = -32.f * Gun - 30.f * AimA;           // ombro: levanta o braço para frente
-	const float Inward = 14.f * Gun + 10.f * AimA;           // mãos se encontram no meio
-	Rot("upperarm_l", Yaw(Inward + 22.f * HoldW) * Lean(Raise + AimLean + 2.f * FMath::Abs(S) * Walk * (1.f - AimA) - In.RecoilAlpha * 8.f - 18.f * HoldW));
-	Rot("upperarm_r", Yaw(-Inward - 22.f * HoldW) * Lean(Raise + AimLean + 2.f * FMath::Abs(S) * Walk * (1.f - AimA) - In.RecoilAlpha * 8.f - 18.f * HoldW));
-	Rot("lowerarm_l", Yaw(10.f * Gun + 28.f * HoldW) * Lean(-22.f * Gun * (1.f - AimA) + 10.f * AimA));
-	Rot("lowerarm_r", Yaw(-10.f * Gun - 28.f * HoldW) * Lean(-22.f * Gun * (1.f - AimA) + 10.f * AimA));
-	Rot("chest", Lean(-In.RecoilAlpha * 5.f));
+	Rot("upperarm_l", Yaw(22.f * HoldW) * Lean(-50.f * HoldW));
+	Rot("upperarm_r", Yaw(-22.f * HoldW) * Lean(-50.f * HoldW));
+	Rot("lowerarm_l", Yaw(28.f * HoldW) * Lean(-22.f * HoldW));
+	Rot("lowerarm_r", Yaw(-28.f * HoldW) * Lean(-22.f * HoldW));
+	// mirando para cima/baixo, o tronco acompanha um pouco; o tiro dá um tranco no peito
+	Rot("spine", Lean(-FMath::Clamp(In.AimPitch, -40.f, 40.f) * 0.15f * Gun));
+	Rot("chest", Lean(-In.RecoilAlpha * 5.f - FMath::Clamp(In.AimPitch, -40.f, 40.f) * 0.15f * Gun));
 	// sem arma: braços soltos ao lado do corpo, balançando ao andar e correr
 	if (Relax > 0.001f)
 	{
@@ -233,27 +232,107 @@ void URatPuppetComponent::UpdatePuppet(const FRatPoseInput& In, float Dt)
 		Cx.SetRotation((D[i] * Cx.GetRotation()).GetNormalized());
 		Cx.AddToTranslation(T[i]);
 		Comp[i] = Cx;
-		BoneSpaceTransforms[i] = (P == INDEX_NONE) ? Cx : Cx.GetRelativeTransform(Comp[P]);
+	}
+
+	const int32 HL = B("hand_l"), HR = B("hand_r"), CH = B("chest");
+	const int32 LL = B("lowerarm_l"), LR = B("lowerarm_r");
+	const int32 UL = B("upperarm_l"), UR = B("upperarm_r");
+	// palma: metade do comprimento do antebraço adiante do pulso, na direção do antebraço
+	auto Palm = [&](int32 H, int32 L)
+	{
+		const FVector W = Comp[H].GetLocation();
+		const FVector E = L != INDEX_NONE ? Comp[L].GetLocation() : W - Up;
+		return W + (W - E).GetSafeNormal() * FMath::Clamp((W - E).Size() * 0.5f, 1.5f, 5.f);
+	};
+
+	// ---- Arma nas mãos (IK de dois ossos) --------------------------------
+	// A arma é posicionada a partir dos ombros (proporcional ao braço de cada rato) e as mãos vão até ela:
+	// direita na empunhadura, esquerda no apoio do cano. Cotovelos para baixo e para fora.
+	FTransform Held(FQuat::Identity, FVector(0.f, 20.f, 34.f));
+	if (HL != INDEX_NONE && HR != INDEX_NONE && LL != INDEX_NONE && LR != INDEX_NONE && UL != INDEX_NONE && UR != INDEX_NONE)
+	{
+		auto InSub = [&](int32 k, int32 Root) { for (int32 p = k; p != INDEX_NONE; p = Parent[p]) { if (p == Root) { return true; } } return false; };
+		auto RotSub = [&](int32 Root, const FVector& Pivot, const FQuat& Q)
+		{
+			for (int32 k = 0; k < Num; ++k)
+			{
+				if (InSub(k, Root))
+				{
+					Comp[k].SetRotation((Q * Comp[k].GetRotation()).GetNormalized());
+					Comp[k].SetLocation(Pivot + Q.RotateVector(Comp[k].GetLocation() - Pivot));
+				}
+			}
+		};
+		auto Reach = [&](int32 U, int32 L, int32 H) { return (Comp[L].GetLocation() - Comp[U].GetLocation()).Size() + (Palm(H, L) - Comp[L].GetLocation()).Size(); };
+		auto SolveArm = [&](int32 U, int32 L, int32 H, const FVector& Target, const FVector& Pole, float W)
+		{
+			if (W <= 0.001f)
+			{
+				return;
+			}
+			const FVector Sh = Comp[U].GetLocation();
+			const FVector E = Comp[L].GetLocation();
+			const FVector P = Palm(H, L);
+			const float A = (E - Sh).Size(), Bl = (P - E).Size();
+			const FVector ToT = Target - Sh;
+			float Dd = ToT.Size();
+			if (Dd < 0.01f || A < 0.01f || Bl < 0.01f)
+			{
+				return;
+			}
+			const FVector Dir = ToT / Dd;
+			Dd = FMath::Clamp(Dd, FMath::Abs(A - Bl) + 0.5f, A + Bl - 0.15f);
+			const float CosA = FMath::Clamp((A * A + Dd * Dd - Bl * Bl) / (2.f * A * Dd), -1.f, 1.f);
+			FVector Perp = Pole - Dir * FVector::DotProduct(Pole, Dir);
+			Perp = Perp.IsNearlyZero() ? -Up : Perp.GetSafeNormal();
+			const FVector E2 = Sh + Dir * (A * CosA) + Perp * (A * FMath::Sqrt(1.f - CosA * CosA));
+			const FQuat Q1 = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals((E - Sh).GetSafeNormal(), (E2 - Sh).GetSafeNormal()), W);
+			RotSub(U, Sh, Q1);
+			const FVector E1 = Comp[L].GetLocation();
+			const FVector P1 = Palm(H, L);
+			const FVector T2 = Sh + Dir * Dd;
+			const FQuat Q2 = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals((P1 - E1).GetSafeNormal(), (T2 - E1).GetSafeNormal()), W);
+			RotSub(L, E1, Q2);
+		};
+
+		const FVector ShL = Comp[UL].GetLocation(), ShR = Comp[UR].GetLocation();
+		const FVector ShMid = (ShL + ShR) * 0.5f;
+		const float R = 0.5f * (Reach(UL, LL, HL) + Reach(UR, LR, HR));
+		// tronco: segue a inclinação do corpo pela metade (a mira fica estável andando)
+		const int32 PB = B("pelvis"), SB = B("spine");
+		const FQuat TorsoQ = FQuat::Slerp(FQuat::Identity, (PB != INDEX_NONE ? D[PB] : FQuat::Identity) * (SB != INDEX_NONE ? D[SB] : FQuat::Identity) * (CH != INDEX_NONE ? D[CH] : FQuat::Identity), 0.5f);
+		const float AimA = AimW;
+		const float Pitch = FMath::Clamp(In.AimPitch, -45.f, 45.f) * (0.55f + 0.45f * AimA);
+		const FQuat AimQ = TorsoQ * Lean(-Pitch - In.RecoilAlpha * 7.f);
+		// pronto: arma na altura do peito, à direita; mirando: na altura do ombro, mais à frente e no centro
+		const FVector GripLocal = Right * FMath::Lerp(0.16f, 0.08f, AimA) * R + Fwd * FMath::Lerp(0.5f, 0.62f, AimA) * R + Up * FMath::Lerp(-0.32f, -0.06f, AimA) * R
+			- Fwd * In.RecoilAlpha * 0.12f * R + Up * FMath::Abs(S) * 0.03f * R * Walk;
+		FVector Grip = ShMid + AimQ.RotateVector(GripLocal);
+		// garante que a mão direita alcança a empunhadura
+		const float MaxR = 0.95f * Reach(UR, LR, HR);
+		if ((Grip - ShR).Size() > MaxR)
+		{
+			Grip = ShR + (Grip - ShR).GetSafeNormal() * MaxR;
+		}
+		const float Support = FMath::Min(In.GunLength * 0.42f, 0.42f * R);
+		const FVector SupportPt = Grip + AimQ.RotateVector(Fwd * Support - Up * 0.04f * R - Right * 0.05f * R);
+		SolveArm(UR, LR, HR, Grip, -Up + Right * 0.8f - Fwd * 0.2f, Gun);
+		SolveArm(UL, LL, HL, SupportPt, -Up - Right * 0.8f - Fwd * 0.2f, Gun);
+		Held = FTransform(AimQ, Grip);
+	}
+
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const int32 P = Parent[i];
+		BoneSpaceTransforms[i] = (P == INDEX_NONE) ? Comp[i] : Comp[i].GetRelativeTransform(Comp[P]);
 	}
 	MarkRefreshTransformDirty();
 
-	// ---- Arma: entre as mãos (bípede) ou nas costas (quatro patas) ----------
-	const int32 HL = B("hand_l"), HR = B("hand_r"), CH = B("chest");
-	const int32 LL = B("lowerarm_l"), LR = B("lowerarm_r");
 	FVector HandMid = FVector(0.f, 20.f, 34.f);
 	if (HL != INDEX_NONE && HR != INDEX_NONE)
 	{
-		// O osso da mão começa no pulso: a palma fica ~5 cm adiante, na direção do antebraço.
-		auto Palm = [&](int32 H, int32 L)
-		{
-			const FVector W = Comp[H].GetLocation();
-			const FVector Dir = L != INDEX_NONE ? (W - Comp[L].GetLocation()).GetSafeNormal() : Fwd;
-			return W + Dir * 5.f;
-		};
 		HandMid = (Palm(HL, LL) + Palm(HR, LR)) * 0.5f;
 	}
-	const FQuat AimQ = Lean(-FMath::Clamp(In.AimPitch, -40.f, 40.f) * 0.6f);
-	const FTransform Held(AimQ, HandMid + FVector(0.f, 1.f, 1.f));
 	FTransform Back = Held;
 	if (CH != INDEX_NONE)
 	{
