@@ -211,7 +211,7 @@ FText RatuchoDefaults::CharacterDescription(ERatCharacterType Type)
 {
 	switch (Type)
 	{
-	case ERatCharacterType::Neve: return LOCTEXT("CharNeveDesc", "Esperta, de olhos azuis e rápida no gatilho.");
+	case ERatCharacterType::Neve: return LOCTEXT("CharNeveDesc", "Esperta, cílios longos e rápida no gatilho.");
 	case ERatCharacterType::Vovo: return LOCTEXT("CharVovoDesc", "Veterano da cozinha. Bigodão branco e muita calma.");
 	default:                      return LOCTEXT("CharPipDesc", "Jovem aventureiro, cheio de energia.");
 	}

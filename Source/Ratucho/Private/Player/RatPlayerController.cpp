@@ -211,11 +211,16 @@ void ARatPlayerController::Input_Pause(const FInputActionValue&)
 	ShowMenu(false);
 }
 
-void ARatPlayerController::ClientHitConfirmed_Implementation(bool bKilled)
+void ARatPlayerController::ClientHitConfirmed_Implementation(bool bKilled, float Damage, bool bHeadshot, FVector_NetQuantize Location)
 {
-	LastHitConfirmTime = GetWorld()->GetTimeSeconds();
+	const double Now = GetWorld()->GetTimeSeconds();
+	LastHitConfirmTime = Now;
 	bLastHitWasKill = bKilled;
-	RatSfx::PlayCue(this, bKilled ? ERatSfx::KillConfirm : ERatSfx::HitConfirm);
+	bLastHitHead = bHeadshot;
+	// tiro na cabeça: "tink" mais agudo e alto
+	RatSfx::PlayCue(this, bKilled ? ERatSfx::KillConfirm : ERatSfx::HitConfirm, nullptr, bHeadshot ? 1.45f : 1.f, bHeadshot ? 1.3f : 1.f);
+	DamageNumbers.RemoveAll([Now](const FDamageNumber& D) { return Now - D.Time > 1.0; });
+	DamageNumbers.Add({ FVector(Location) + FVector(FMath::FRandRange(-8.f, 8.f), FMath::FRandRange(-8.f, 8.f), 0.f), Damage, bHeadshot, bKilled, Now });
 }
 
 bool ARatPlayerController::CanRestart() const

@@ -184,6 +184,14 @@ private:
 	double CombatFacingUntil = 0.0;
 	bool bCombatFacing = false;
 	double LastFireVisualTime = -100.0;
+	// coice da câmera (local)
+	float RecoilPending = 0.f;
+	float RecoilToRecover = 0.f;
+	float RecoilYawPending = 0.f;
+public:
+	/** Segundos desde o último tiro visto (mira abre e fecha). */
+	float GetSecondsSinceFired() const { return GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - LastFireVisualTime) : 99.f; }
+private:
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> FurMIDs;
 

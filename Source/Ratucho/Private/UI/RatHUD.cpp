@@ -1108,21 +1108,56 @@ void ARatHUD::DrawCrosshair(ARatCharacter* Me)
 	}
 	else
 	{
-		const float Grow = Me->IsAiming() ? 0.7f : 1.f;
-		Ring(FVector2D(CX, CY), 9.f * S() * Grow, 2.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.85f), 20);
-		Circle(FVector2D(CX, CY), 2.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.95f), 8);
+		// mira em cruz (4 traços) que abre a cada tiro e fecha em seguida; mirando fica mais fechada
+		const float Bloom = FMath::Max(0.f, 1.f - Me->GetSecondsSinceFired() / 0.28f);
+		const float Gap = (Me->IsAiming() ? 5.f : 8.f) * S() * (1.f + 1.3f * Bloom);
+		const float Len = 7.f * S();
+		const FLinearColor Sh(0.f, 0.f, 0.f, 0.55f), Cc(1.f, 1.f, 1.f, 0.95f);
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const FLinearColor C = Pass == 0 ? Sh : Cc;
+			const float W = Pass == 0 ? 4.f : 2.f;
+			DrawLine(CX - Gap - Len, CY, CX - Gap, CY, C, W);
+			DrawLine(CX + Gap, CY, CX + Gap + Len, CY, C, W);
+			DrawLine(CX, CY - Gap - Len, CX, CY - Gap, C, W);
+			DrawLine(CX, CY + Gap, CX, CY + Gap + Len, C, W);
+		}
+		Circle(FVector2D(CX, CY), 1.6f * S(), FLinearColor(1.f, 1.f, 1.f, 0.95f), 8);
 	}
 
 	const ARatPlayerController* PC = Cast<ARatPlayerController>(PlayerOwner);
-	const double Since = GetWorld()->GetTimeSeconds() - PC->GetLastHitConfirmTime();
-	if (Since < 0.25)
+	const double Now = GetWorld()->GetTimeSeconds();
+	const double Since = Now - PC->GetLastHitConfirmTime();
+	if (Since < 0.3)
 	{
-		const FLinearColor HC = PC->WasLastHitAKill() ? FLinearColor(1.f, 0.25f, 0.2f) : FLinearColor(1.f, 1.f, 1.f);
-		const float O = 11.f * S(), Sz = 8.f * S();
-		DrawLine(CX - O, CY - O, CX - O - Sz, CY - O - Sz, HC, 3.f);
-		DrawLine(CX + O, CY - O, CX + O + Sz, CY - O - Sz, HC, 3.f);
-		DrawLine(CX - O, CY + O, CX - O - Sz, CY + O + Sz, HC, 3.f);
-		DrawLine(CX + O, CY + O, CX + O + Sz, CY + O + Sz, HC, 3.f);
+		// marcador de acerto: branco; cabeça = amarelo e maior; eliminação = vermelho
+		const bool bHead = PC->WasLastHitHeadshot();
+		const FLinearColor HC = PC->WasLastHitAKill() ? FLinearColor(1.f, 0.2f, 0.15f) : (bHead ? FLinearColor(1.f, 0.85f, 0.1f) : FLinearColor(1.f, 1.f, 1.f));
+		const float Pop = 1.f + 0.35f * FMath::Max(0.f, 1.f - static_cast<float>(Since) / 0.08f);
+		const float O = (bHead ? 12.f : 10.f) * S() * Pop, Sz = (bHead ? 11.f : 8.f) * S() * Pop;
+		const float W = bHead ? 4.f : 3.f;
+		DrawLine(CX - O, CY - O, CX - O - Sz, CY - O - Sz, HC, W);
+		DrawLine(CX + O, CY - O, CX + O + Sz, CY - O - Sz, HC, W);
+		DrawLine(CX - O, CY + O, CX - O - Sz, CY + O + Sz, HC, W);
+		DrawLine(CX + O, CY + O, CX + O + Sz, CY + O + Sz, HC, W);
+	}
+	// números de dano subindo do alvo
+	for (const ARatPlayerController::FDamageNumber& D : PC->GetDamageNumbers())
+	{
+		const float Age = static_cast<float>(Now - D.Time);
+		if (Age > 0.9f)
+		{
+			continue;
+		}
+		const FVector P = Project(D.Loc + FVector(0.f, 0.f, 25.f + Age * 70.f));
+		if (P.Z <= 0.f)
+		{
+			continue;
+		}
+		const float A = FMath::Clamp(1.f - (Age - 0.5f) / 0.4f, 0.f, 1.f);
+		const FLinearColor C = D.bKill ? FLinearColor(1.f, 0.25f, 0.2f, A) : (D.bHead ? FLinearColor(1.f, 0.85f, 0.1f, A) : FLinearColor(1.f, 1.f, 1.f, A));
+		const float Sc = (D.bHead ? 1.35f : 1.f) * (1.f + 0.4f * FMath::Max(0.f, 1.f - Age / 0.12f));
+		Text(FString::Printf(TEXT("%d%s"), FMath::RoundToInt(D.Damage), D.bHead ? TEXT("!") : TEXT("")), P.X, P.Y, C, Sc, true, true, true);
 	}
 }
 

@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "Game/RatuchoGameMode.h"
 #include "Game/RatuchoGameState.h"
+#include "Gameplay/RatVehicle.h"
 #include "Net/UnrealNetwork.h"
 #include "RatuchoLog.h"
 #include "TimerManager.h"
@@ -202,7 +203,8 @@ FVector URatWeaponComponent::ComputeLocalAimTarget() const
 	}
 	if (Best)
 	{
-		const float FlightTime = FVector::Dist(GetMuzzleLocation(), BestPoint) / FMath::Max(1.f, GetStats().ProjectileSpeed);
+		const bool bInstant = WeaponType == ERatWeaponType::CheesePistol || WeaponType == ERatWeaponType::Rifle;
+		const float FlightTime = bInstant ? 0.f : FVector::Dist(GetMuzzleLocation(), BestPoint) / FMath::Max(1.f, GetStats().ProjectileSpeed);
 		Target = BestPoint + Best->GetVelocity() * FlightTime * 0.85f;
 	}
 	return Target;
@@ -377,6 +379,46 @@ void URatWeaponComponent::SpawnProjectile(const FVector& AimTarget)
 	const FVector Dir = FMath::VRandCone(BallisticDirection(Muzzle, AimTarget), FMath::DegreesToRadians(S.SpreadDegrees * SpreadMul));
 	UE_LOG(LogRatucho, Verbose, TEXT("[Fire] %s rat=%s muzzle=%s dir=%s aimYaw=%.0f"), *Rat->GetName(),
 		*Rat->GetActorLocation().ToCompactString(), *Muzzle.ToCompactString(), *Dir.ToCompactString(), Rat->GetBaseAimRotation().Yaw);
+
+	// Pistola e rifle: tiro instantâneo como num FPS (acerta onde a mira está na hora do disparo).
+	// O projétil vira só o traçante visual. Ketchup e gosma continuam projéteis com arco.
+	const bool bHitscan = WeaponType == ERatWeaponType::CheesePistol || WeaponType == ERatWeaponType::Rifle;
+	if (bHitscan)
+	{
+		const FVector Straight = (AimTarget - Muzzle).GetSafeNormal();
+		const FVector HDir = FMath::VRandCone(Straight.IsNearlyZero() ? Dir : Straight, FMath::DegreesToRadians(S.SpreadDegrees * SpreadMul));
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(RatHitscan), false, Rat);
+		if (ARatVehicle* V = Rat->GetDrivenVehicle())
+		{
+			Q.AddIgnoredActor(V);
+		}
+		FCollisionObjectQueryParams O;
+		O.AddObjectTypesToQuery(ECC_WorldStatic);
+		O.AddObjectTypesToQuery(ECC_WorldDynamic);
+		O.AddObjectTypesToQuery(ECC_Pawn);
+		O.AddObjectTypesToQuery(ECC_PhysicsBody);
+		O.AddObjectTypesToQuery(ECC_Vehicle);
+		FHitResult Hit;
+		const FVector End = Muzzle + HDir * S.MaxRange;
+		// raio pequeno de tolerância (rato é alvo pequeno); paredes contam do mesmo jeito
+		const bool bHit = GetWorld()->SweepSingleByObjectType(Hit, Muzzle, End, FQuat::Identity, O, FCollisionShape::MakeSphere(HitscanRadius), Q);
+		if (bHit)
+		{
+			ARatProjectile::ApplyDirectHit(Hit, S.Damage, HDir, WeaponType, Rat->GetController(), Rat);
+		}
+		ARatProjectile* T = GetWorld()->SpawnActorDeferred<ARatProjectile>(ProjectileClass, FTransform(HDir.Rotation(), Muzzle), Rat, Rat, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (T)
+		{
+			FRatWeaponStats TS = S;
+			TS.ProjectileGravityScale = 0.f;
+			TS.ProjectileSpeed = FMath::Max(S.ProjectileSpeed, 30000.f);
+			TS.MaxRange = bHit ? FMath::Max(50.f, Hit.Distance + 60.f) : S.MaxRange;
+			T->InitProjectile(TS, WeaponType, HDir, Rat->GetController());
+			T->MakeCosmetic();
+			T->FinishSpawning(FTransform(HDir.Rotation(), Muzzle));
+		}
+		return;
+	}
 
 	ARatProjectile* P = GetWorld()->SpawnActorDeferred<ARatProjectile>(ProjectileClass, FTransform(Dir.Rotation(), Muzzle), Rat, Rat, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (P)

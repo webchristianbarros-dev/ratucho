@@ -525,6 +525,22 @@ void ARatCharacter::OnCheeseCarryChanged(bool bCarrying)
 void ARatCharacter::NotifyLocalFired()
 {
 	CombatFacingUntil = GetWorld()->GetTimeSeconds() + 0.9;
+	// coice da câmera por arma (mirando, metade)
+	float Kick = 1.1f;
+	if (Weapon)
+	{
+		switch (Weapon->GetWeaponType())
+		{
+		case ERatWeaponType::Rifle:         Kick = 2.6f; break;
+		case ERatWeaponType::KetchupCannon: Kick = 3.4f; break;
+		case ERatWeaponType::GooGun:        Kick = 0.45f; break;
+		default: break;
+		}
+	}
+	Kick *= bAiming ? 0.55f : 1.f;
+	RecoilPending += Kick;
+	RecoilToRecover = FMath::Min(RecoilToRecover + Kick * 0.6f, 8.f);
+	RecoilYawPending += FMath::FRandRange(-0.25f, 0.25f) * Kick;
 	NotifyFiredVisual();
 	SetCombatFacing(true);
 }
@@ -838,6 +854,26 @@ void ARatCharacter::Tick(float DeltaSeconds)
 		// mirando: câmera por cima do ombro direito (a cabeça grande do rato não tapa a mira)
 		CameraBoom->SocketOffset = FMath::Lerp(FVector(0.f, 38.f, 34.f), FVector(0.f, 64.f, 30.f), AimBlend);
 		if (bAim && !bCombatFacing) { SetCombatFacing(true); }
+		// "soco" no campo de visão a cada tiro (sensação de impacto)
+		const float Since = static_cast<float>(GetWorld()->GetTimeSeconds() - LastFireVisualTime);
+		FollowCamera->SetFieldOfView(FollowCamera->FieldOfView + 2.2f * FMath::Max(0.f, 1.f - Since / 0.09f) * (1.f - 0.6f * AimBlend));
+	}
+	// Coice da câmera (local): sobe rápido e volta ~60% devagar, como num FPS
+	if (IsLocallyControlled() && Controller && !IsBotControlled() && (RecoilPending > 0.001f || RecoilToRecover > 0.001f))
+	{
+		FRotator R = Controller->GetControlRotation();
+		const float Up = FMath::Min(RecoilPending, DeltaSeconds * 70.f);
+		RecoilPending -= Up;
+		float Down = 0.f;
+		if (RecoilPending <= 0.001f && GetWorld()->GetTimeSeconds() - LastFireVisualTime > 0.08)
+		{
+			Down = FMath::Min(RecoilToRecover, DeltaSeconds * 9.f);
+			RecoilToRecover -= Down;
+		}
+		R.Pitch = FRotator::NormalizeAxis(R.Pitch + Up - Down);
+		R.Yaw += RecoilYawPending * FMath::Min(1.f, DeltaSeconds * 25.f);
+		RecoilYawPending *= 1.f - FMath::Min(1.f, DeltaSeconds * 25.f);
+		Controller->SetControlRotation(R);
 	}
 	// Dirigindo (local): câmera de perseguição — volta para trás do veículo quando o mouse fica parado,
 	// olha um pouco de cima e se afasta/abre o campo de visão com a velocidade.

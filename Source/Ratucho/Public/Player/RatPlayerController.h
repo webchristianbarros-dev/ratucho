@@ -51,10 +51,15 @@ public:
 	bool IsScoreboardHeld() const { return bScoreboardHeld; }
 	double GetLastHitConfirmTime() const { return LastHitConfirmTime; }
 	bool WasLastHitAKill() const { return bLastHitWasKill; }
+	bool WasLastHitHeadshot() const { return bLastHitHead; }
 
-	/** Servidor → atirador: seu projétil acertou (hit marker). */
+	/** Números de dano que sobem do alvo (só no cliente que atirou). */
+	struct FDamageNumber { FVector Loc; float Damage; bool bHead; bool bKill; double Time; };
+	const TArray<FDamageNumber>& GetDamageNumbers() const { return DamageNumbers; }
+
+	/** Servidor → atirador: seu tiro acertou (marcador, som, número de dano). */
 	UFUNCTION(Client, Unreliable)
-	void ClientHitConfirmed(bool bKilled);
+	void ClientHitConfirmed(bool bKilled, float Damage, bool bHeadshot, FVector_NetQuantize Location);
 
 	/** Botão "Jogar novamente" (só o host pode reiniciar). */
 	void RequestRestart();
@@ -96,6 +101,8 @@ private:
 	bool bScoreboardHeld = false;
 	double LastHitConfirmTime = -100.0;
 	bool bLastHitWasKill = false;
+	bool bLastHitHead = false;
+	TArray<FDamageNumber> DamageNumbers;
 
 	TSharedPtr<SRatInGameMenu> MenuWidget;
 	TSharedPtr<SWidget> MenuContainer;

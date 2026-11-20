@@ -3,6 +3,7 @@
 #include "AI/RatCat.h"
 #include "Gameplay/RatVehicle.h"
 #include "Characters/RatCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DamageEvents.h"
@@ -229,6 +230,47 @@ void ARatProjectile::Tick(float DeltaSeconds)
 	}
 }
 
+bool ARatProjectile::ApplyDirectHit(const FHitResult& Hit, float Damage, const FVector& Dir, ERatWeaponType Weapon, AController* Shooter, AActor* Causer)
+{
+	AActor* A = Hit.GetActor();
+	if (!A || Damage <= 0.f)
+	{
+		return false;
+	}
+	if (ARatVehicle* Veh = Cast<ARatVehicle>(A))
+	{
+		FPointDamageEvent Event(Damage, Hit, Dir, nullptr);
+		Veh->TakeDamage(Damage, Event, Shooter, Causer);
+	}
+	if (ARatCat* Cat = Cast<ARatCat>(A))
+	{
+		// tiro no gato: não fere, mas assusta (muitos tiros = ele foge)
+		FPointDamageEvent Event(Damage, Hit, Dir, nullptr);
+		Cat->TakeDamage(Damage, Event, Shooter, Causer);
+	}
+	ARatCharacter* Rat = Cast<ARatCharacter>(A);
+	if (!Rat)
+	{
+		return false;
+	}
+	// tiro na cabeça: o rato tem a cabeça grande (do pescoço para cima ~ 40% da altura)
+	const float HH = Rat->GetCapsuleComponent() ? Rat->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 40.f;
+	const bool bHead = Hit.ImpactPoint.Z > Rat->GetActorLocation().Z + HH * 0.18f;
+	const float Mul = bHead ? (Weapon == ERatWeaponType::Rifle ? 2.f : (Weapon == ERatWeaponType::CheesePistol ? 1.6f : 1.3f)) : 1.f;
+	const float Amount = Damage * Mul;
+	FPointDamageEvent Event(Amount, Hit, Dir, nullptr);
+	const float Applied = Rat->TakeDamage(Amount, Event, Shooter, Causer);
+	if (Applied > 0.f)
+	{
+		if (ARatPlayerController* PC = Cast<ARatPlayerController>(Shooter))
+		{
+			PC->ClientHitConfirmed(Rat->IsDead(), Applied, bHead, Hit.ImpactPoint);
+		}
+		return true;
+	}
+	return false;
+}
+
 void ARatProjectile::HandleStop(const FHitResult& Hit)
 {
 	if (bImpacted)
@@ -237,33 +279,18 @@ void ARatProjectile::HandleStop(const FHitResult& Hit)
 	}
 	bImpacted = true;
 
-	bool bHitRat = false;
 	AController* InstController = ShooterController.Get();
 	ARatCharacter* Direct = Cast<ARatCharacter>(Hit.GetActor());
-	if (ARatVehicle* Veh = Cast<ARatVehicle>(Hit.GetActor()))
+	if (bCosmetic)
 	{
-		FPointDamageEvent Event(Damage, Hit, GetVelocity().GetSafeNormal(), nullptr);
-		Veh->TakeDamage(Damage, Event, InstController, this);
+		// traçante do tiro instantâneo: só o efeito no ponto de impacto
+		MulticastImpact(Hit.ImpactPoint, Hit.ImpactNormal, Direct != nullptr);
+		SetActorHiddenInGame(true);
+		Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		SetLifeSpan(0.1f);
+		return;
 	}
-	if (ARatCat* Cat = Cast<ARatCat>(Hit.GetActor()))
-	{
-		// tiro no gato: não fere, mas assusta (muitos tiros = ele foge)
-		FPointDamageEvent Event(Damage, Hit, GetVelocity().GetSafeNormal(), nullptr);
-		Cat->TakeDamage(Damage, Event, InstController, this);
-	}
-	if (Direct)
-	{
-		FPointDamageEvent Event(Damage, Hit, GetVelocity().GetSafeNormal(), nullptr);
-		const float Applied = Direct->TakeDamage(Damage, Event, InstController, this);
-		bHitRat = Applied > 0.f;
-		if (bHitRat)
-		{
-			if (ARatPlayerController* PC = Cast<ARatPlayerController>(InstController))
-			{
-				PC->ClientHitConfirmed(Direct->IsDead());
-			}
-		}
-	}
+	bool bHitRat = ApplyDirectHit(Hit, Damage, GetVelocity().GetSafeNormal(), Visual.Weapon, InstController, this);
 	// estouro em área (canhão de ketchup): atinge quem está perto e sem parede no meio; o atirador não se fere
 	if (SplashRadius > 0.f && SplashDamage > 0.f)
 	{
@@ -292,7 +319,7 @@ void ARatProjectile::HandleStop(const FHitResult& Hit)
 				bHitRat = true;
 				if (ARatPlayerController* PC = Cast<ARatPlayerController>(InstController))
 				{
-					PC->ClientHitConfirmed(R->IsDead());
+					PC->ClientHitConfirmed(R->IsDead(), Amount, false, R->GetActorLocation() + FVector(0.f, 0.f, 40.f));
 				}
 			}
 		}

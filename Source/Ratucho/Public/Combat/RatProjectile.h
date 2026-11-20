@@ -36,6 +36,12 @@ public:
 	/** Servidor, antes de FinishSpawning. */
 	void InitProjectile(const FRatWeaponStats& Stats, ERatWeaponType Weapon, const FVector& Direction, AController* Shooter);
 
+	/** Servidor: só traçante (o dano já foi aplicado no disparo instantâneo). */
+	void MakeCosmetic() { bCosmetic = true; Damage = 0.f; SplashDamage = 0.f; SplashRadius = 0.f; }
+
+	/** Servidor: dano de um acerto direto (rato, veículo, gato), com tiro na cabeça e aviso ao atirador. */
+	static bool ApplyDirectHit(const FHitResult& Hit, float Damage, const FVector& Dir, ERatWeaponType Weapon, AController* Shooter, AActor* Causer);
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ratucho|Projectile")
 	TObjectPtr<USphereComponent> Collision;
 
@@ -78,6 +84,7 @@ private:
 	float SplashRadius = 0.f;
 	float SplashDamage = 0.f;
 	bool bImpacted = false;
+	bool bCosmetic = false;
 
 	/** Quem disparou (para crédito da eliminação mesmo que o atirador morra antes do impacto). */
 	TWeakObjectPtr<AController> ShooterController;

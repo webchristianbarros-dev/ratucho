@@ -115,6 +115,51 @@ def _dominant(ob):
     return dom
 
 
+def _skirt_bm(rat_name, me0):
+    """Saia de verdade: sino fechado da cintura até acima do joelho (a casca do corpo abria entre as pernas)."""
+    zz = _z(rat_name)
+    z_top = zz["bottom_top"]
+    z_hem = (Z[rat_name]["knee"] + 0.025) if rat_name in Z else 0.11
+    P = [v.co for v in me0.vertices]
+    band = [p for p in P if abs(p.z - z_top) < 0.012 and abs(p.x) < 0.095]
+    xs = sorted(p.x for p in band); ys = sorted(p.y for p in band)
+    q = lambda arr, f: arr[int(len(arr) * f)]
+    cx = (q(xs, 0.03) + q(xs, 0.97)) / 2; cy = (q(ys, 0.03) + q(ys, 0.97)) / 2
+    rx = (q(xs, 0.97) - q(xs, 0.03)) / 2 + 0.008; ry = (q(ys, 0.97) - q(ys, 0.03)) / 2 + 0.008
+    # largura do quadril/coxas mais abaixo (a saia precisa passar por fora delas)
+    low = [p for p in P if abs(p.z - (z_top + z_hem) / 2) < 0.015 and abs(p.x) < 0.11 and abs(p.y - cy) < 0.1]
+    if low:
+        lx = sorted(p.x for p in low); ly = sorted(p.y for p in low)
+        rx2 = max(rx, (q(lx, 0.98) - q(lx, 0.02)) / 2 + 0.01); ry2 = max(ry, (q(ly, 0.98) - q(ly, 0.02)) / 2 + 0.01)
+    else:
+        rx2, ry2 = rx * 1.2, ry * 1.2
+    bm = bmesh.new(); seg, rows = 48, 10
+    grid = []
+    for j in range(rows + 1):
+        t = j / rows
+        z = z_top + (z_hem - z_top) * t
+        k = t ** 0.8
+        ax = rx + (rx2 - rx) * min(1.0, t * 2.0) + 0.016 * k          # abre em sino para a barra
+        ay = ry + (ry2 - ry) * min(1.0, t * 2.0) + 0.014 * k
+        row = []
+        for i in range(seg):
+            a = 2 * math.pi * i / seg
+            pleat = 0.003 * k * math.cos(a * 16)                      # pregas
+            row.append(bm.verts.new((cx + (ax + pleat) * math.cos(a), cy + (ay + pleat) * math.sin(a), z)))
+        grid.append(row)
+    for j in range(rows):
+        for i in range(seg):
+            bm.faces.new((grid[j][i], grid[j][(i + 1) % seg], grid[j + 1][(i + 1) % seg], grid[j + 1][i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    # normais para fora
+    for f in bm.faces:
+        c = f.calc_center_median()
+        if f.normal.dot(Vector((c.x - cx, c.y - cy, 0))) < 0:
+            f.normal_flip()
+    bm.normal_update()
+    return bm
+
+
 def build(rat_name, item, body, arm):
     kind = "top" if item in TOPS else "bottom"
     # região por exclusão (o que NÃO é roupa) + faixa de altura: as coxas grandes do rato dominam os pesos dos
@@ -149,6 +194,8 @@ def build(rat_name, item, body, arm):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in keep], context="FACES")
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     bm.normal_update()
+    if item in SKIRT:
+        bm.free(); bm = _skirt_bm(rat_name, me0)
     # projeção da imagem: caixa da região (com mangas/pernas) -> imagem inteira da roupa
     im, tex = garment_image(item)
     th, tw = tex.shape[:2]; half = tw // 2
@@ -187,12 +234,26 @@ def build(rat_name, item, body, arm):
         bpy.ops.object.modifier_apply(modifier=dt.name)
     if item in SKIRT:
         # saia: abre em sino a partir do quadril e fica presa só no quadril
-        for v in me.vertices:
-            k = max(0.0, (_z(rat_name)["skirt"] - v.co.z) / 0.12)
-            r = Vector((v.co.x, v.co.y - 0.01, 0)); v.co += r.normalized() * 0.05 * k if r.length > 1e-4 else Vector()
+        if rat_name not in Z:
+            for v in me.vertices:
+                k = max(0.0, (_z(rat_name)["skirt"] - v.co.z) / 0.12)
+                r = Vector((v.co.x, v.co.y - 0.01, 0)); v.co += r.normalized() * 0.05 * k if r.length > 1e-4 else Vector()
         for g in list(ob.vertex_groups):
             ob.vertex_groups.remove(g)
-        ob.vertex_groups.new(name="pelvis").add(range(len(me.vertices)), 1.0, "REPLACE")
+        gp = ob.vertex_groups.new(name="pelvis")
+        if rat_name in Z:
+            # a barra acompanha um pouco as coxas (as pernas não atravessam a saia ao andar)
+            gl = ob.vertex_groups.new(name="thigh_l"); gr = ob.vertex_groups.new(name="thigh_r")
+            zt = _z(rat_name)["bottom_top"]; zh = Z[rat_name]["knee"] + 0.025
+            for v in me.vertices:
+                t = min(1.0, max(0.0, (zt - v.co.z) / max(zt - zh, 1e-3)))
+                side = min(1.0, abs(v.co.x) / 0.05)
+                wt = 0.55 * t * side
+                gp.add([v.index], 1.0 - wt, "REPLACE")
+                if wt > 0:
+                    (gl if v.co.x > 0 else gr).add([v.index], wt, "REPLACE")
+        else:
+            gp.add(range(len(me.vertices)), 1.0, "REPLACE")
     sol = ob.modifiers.new("t", "SOLIDIFY"); sol.thickness = 0.0035; sol.offset = 1.0
     with bpy.context.temp_override(**_ctx(), object=ob, active_object=ob):
         bpy.ops.object.modifier_apply(modifier=sol.name)

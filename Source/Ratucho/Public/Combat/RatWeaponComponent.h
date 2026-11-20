@@ -33,6 +33,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ratucho|Weapon")
 	float MaxAimDeviationDegrees = 30.f;
 
+	/** Raio (cm) do tiro instantâneo da pistola/rifle: tolerância para acertar o rato pequeno. */
+	UPROPERTY(EditAnywhere, Category = "Ratucho|Weapon")
+	float HitscanRadius = 7.f;
+
 	UFUNCTION(BlueprintPure, Category = "Ratucho|Weapon")
 	const FRatWeaponStats& GetStats() const;
 

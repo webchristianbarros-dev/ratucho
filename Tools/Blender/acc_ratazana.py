@@ -140,7 +140,7 @@ def measure_head(o):
 SINK = {"RedCap": 0.62, "PirateHat": 0.55, "CowboyHat": 0.52, "Beanie": 0.7, "HardHat": 0.6, "GreenCap": 0.62}
 # óculos com hastes/tira: largura alvo só da frente (lentes), em m
 LENS_FRONT = {"Sunglasses": 0.2, "Goggles": 0.21}
-LENS_GAP = {"Goggles": 0.021}   # m à frente do rosto (o olho saltado do rato atravessava a lente)
+LENS_GAP = {"Goggles": 0.026, "Sunglasses": 0.02, "GogglesRound": 0.022}   # m à frente do rosto (o olho saltado do rato atravessava a lente)
 
 
 def place(ob, item, H):
@@ -153,11 +153,11 @@ def place(ob, item, H):
     if slot == "head":
         T = Vector((H["cx"], H["cy"] + 0.0, H["ztop"] - SINK.get(item, 0.6) * hgt))
         if "hat" in H:      # ratos finais: a borda do chapéu fica acima das sobrancelhas (não cobre os olhos)
-            T.z = max(T.z, H["zeye"] + 0.042)
+            T.z = max(T.z, H["zeye"] + H.get("hatz", 0.042))
     elif slot == "eyes":
         depth = (b.y - a.y) * k
         T = Vector((H["cx"], H["yfront"] - 0.008 + depth / 2 - (b.y - a.y) * k / 2 + ((a.y + b.y) / 2) * -k, H["zeye"] - hgt / 2))
-        T.y = H["yfront"] - 0.006 - a.y * k      # frente das lentes um pouco à frente do rosto
+        T.y = H["yfront"] - LENS_GAP.get(item, 0.006) - H.get("eyegap", 0.0) - a.y * k      # lentes à frente do rosto (não cortam no olho)
         if item in LENS_FRONT:
             # hastes/tira para trás aumentavam a largura da caixa e as lentes ficavam pequenas e tortas:
             # mede só a frente (lentes + armação) e centraliza nelas
@@ -166,7 +166,7 @@ def place(ob, item, H):
             fz = sum(p.z for p in front) / len(front)
             k = LENS_FRONT[item] * H.get("scale", 1.0) / max(fx1 - fx0, 1e-6)
             M = Matrix.Scale(k, 4)
-            T = Vector((H["cx"] - k * (fx0 + fx1) / 2, H["yfront"] - LENS_GAP.get(item, 0.006) - a.y * k, H["zeye"] - fz * k))
+            T = Vector((H["cx"] - k * (fx0 + fx1) / 2, H["yfront"] - LENS_GAP.get(item, 0.006) - H.get("eyegap", 0.0) - a.y * k, H["zeye"] - fz * k))
     else:
         T = Vector((H["nx"], H["ny"] - (0.035 if item == "Chain" else 0.0), H["zneck"] - hgt * (0.45 if item == "Chain" else 0.25)))
     return Matrix.Translation(T) @ M
@@ -261,8 +261,8 @@ def measure_head_new(o):
 HQ_DIR = os.path.join(CHAR, "RatHQ")
 # ratos finais (Tripo): olhos, topo do crânio (sem topete/cabelo) e pescoço medidos nas vistas de frente/lado
 HQ_HEAD = {"Pedrinho": dict(zeye=0.583, ztop=0.697, zneck=0.425, hat=1.22),
-           "Nina": dict(zeye=0.592, ztop=0.69, zneck=0.455),
-           "Juno": dict(zeye=0.6, ztop=0.673, zneck=0.44)}
+           "Nina": dict(zeye=0.592, ztop=0.69, zneck=0.455, eyegap=0.012),
+           "Juno": dict(zeye=0.6, ztop=0.673, zneck=0.44, hatz=0.075, eyegap=0.004)}
 HEAD_W_REF = 0.265      # largura da cabeça (bochechas) dos ratos para os quais as larguras dos itens foram ajustadas
 
 
@@ -279,7 +279,7 @@ def measure_head_hq(o, r):
     nx = (min(p.x for p in neck) + max(p.x for p in neck)) / 2
     ny = (min(p.y for p in neck) + max(p.y for p in neck)) / 2
     return {"cx": 0.0, "cy": cy, "ztop": h["ztop"], "yfront": yfront, "zeye": ze, "nx": nx, "ny": ny,
-            "zneck": h["zneck"] - 0.02, "scale": head_w / HEAD_W_REF, "hat": h.get("hat", 1.0), "neck_band": (h["zneck"] - 0.03, h["zneck"] + 0.005)}
+            "zneck": h["zneck"] - 0.02, "scale": head_w / HEAD_W_REF, "hat": h.get("hat", 1.0), "hatz": h.get("hatz", 0.042), "eyegap": h.get("eyegap", 0.0), "neck_band": (h["zneck"] - 0.03, h["zneck"] + 0.005)}
 
 
 def fit_and_export(render_layers=True, only=None, new_rats=False, hq=False):
