@@ -109,6 +109,8 @@ public:
 private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Mesh;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GlowMat;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> FxMID;
 
 	bool bSpark = false;
 	float Gravity = 980.f;

@@ -65,6 +65,11 @@ public:
 	/** O gato pegou o rato: morre na hora (servidor). */
 	void KillByCat();
 	bool WasKilledByCat() const { return bKilledByCat; }
+	/** Servidor: arma e região do próximo dano (chamado logo antes de TakeDamage pelos tiros). */
+	void SetPendingHitInfo(ERatWeaponType InWeapon, bool bHead) { PendingHitWeapon = static_cast<uint8>(InWeapon); bPendingHitHead = bHead; }
+	/** Arma do golpe final (255 = outro: queda, gato, atropelamento) e se foi na cabeça. */
+	uint8 GetKillWeapon() const { return KillWeapon; }
+	bool WasKillHeadshot() const { return bKillHead; }
 
 	/** Veículo que este rato está dirigindo (nulo a pé). Definido pelo veículo, no servidor. */
 	class ARatVehicle* GetDrivenVehicle() const { return DrivenVehicle; }
@@ -176,6 +181,16 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_IsDead) bool bIsDead = false;
 	bool bKilledByCat = false;
 	UPROPERTY(Replicated) double InvulnerableUntil = 0.0;
+	/** Direção do golpe final (o corpo voa para lá). Zero = cai no lugar. */
+	UPROPERTY(Replicated) FVector_NetQuantizeNormal DeathDir = FVector::ZeroVector;
+	UPROPERTY(Replicated) bool bKillHead = false;
+	uint8 PendingHitWeapon = 255;
+	bool bPendingHitHead = false;
+	uint8 KillWeapon = 255;
+	FVector LastHitDir = FVector::ZeroVector;
+	float HurtTilt = 0.f;   // tranco visual ao levar dano
+	FRotator AliveRot = FRotator::ZeroRotator;
+	float KillCamBlend = 0.f;
 
 	/** Último atacante válido (para crédito de eliminação). Só no servidor. */
 	TWeakObjectPtr<AController> LastDamager;

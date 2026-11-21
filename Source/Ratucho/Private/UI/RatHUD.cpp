@@ -433,7 +433,10 @@ void ARatHUD::DrawHUD()
 	if (!bScoped)
 	{
 		DrawNameplates(GS, Me);
-		DrawCheeseMarker(GS, Me);
+		if (!(Me && Me->IsDead()))   // morto: a tela é do killcam e do "Fulano eliminou você"
+		{
+			DrawCheeseMarker(GS, Me);
+		}
 	}
 	// Tab: o ranking abre à esquerda (lista completa com eliminações), sem cobrir o centro da tela
 	DrawLogoAndPlayers(GS, Me, PC->IsScoreboardHeld());   // ranking lateral só com Tab segurado
@@ -444,7 +447,53 @@ void ARatHUD::DrawHUD()
 	DrawObjectiveAndTip(GS, Me);
 	DrawFeed(GS);
 	DrawHints(GS, Me);
+	DrawKillBanner(GS);
 	DrawDeathOverlay(GS, Me);
+}
+
+void ARatHUD::DrawKillBanner(const ARatuchoGameState* GS)
+{
+	const float Age = static_cast<float>(GetWorld()->GetTimeSeconds() - GS->BannerTime);
+	const float Dur = GS->BannerMedal.IsEmpty() ? 1.8f : 2.6f;
+	if (Age < 0.f || Age > Dur)
+	{
+		return;
+	}
+	// entra "estourando" (escala 1.5 -> 1 com um quique) e some no fim
+	const float In = FMath::Clamp(Age / 0.18f, 0.f, 1.f);
+	const float Pop = 1.f + 0.5f * (1.f - In) * (1.f - In) + 0.06f * FMath::Sin(In * PI);
+	const float Alpha = FMath::Clamp((Dur - Age) / 0.4f, 0.f, 1.f) * FMath::Clamp(Age / 0.06f, 0.f, 1.f);
+	const float CX = Canvas->ClipX * 0.5f;
+	// morto (o ketchup ainda voando elimina alguém): desce a faixa para não cobrir o "Fulano eliminou você"
+	const ARatCharacter* MeRat = PlayerOwner ? Cast<ARatCharacter>(PlayerOwner->GetPawn()) : nullptr;
+	float Y = Canvas->ClipY * ((MeRat && MeRat->IsDead()) ? 0.5f : 0.29f);
+	if (!GS->BannerMedal.IsEmpty())
+	{
+		const float MS = 1.45f * Pop;
+		const FVector2D TS = Measure(GS->BannerMedal, MS);
+		Pill(CX - TS.X * 0.5f - 30.f * S(), Y - TS.Y * 0.5f - 8.f * S(), TS.X + 60.f * S(), TS.Y + 16.f * S(),
+			FLinearColor(0.35f, 0.12f, 0.02f, 0.78f * Alpha), FLinearColor(1.f, 0.8f, 0.2f, 0.8f * Alpha));
+		// brilho que passa pela faixa
+		const float Sweep = FMath::Fmod(Age * 1.6f, 1.6f) - 0.3f;
+		if (Sweep > 0.f && Sweep < 1.f)
+		{
+			Panel(CX - TS.X * 0.5f - 30.f * S() + (TS.X + 60.f * S()) * Sweep, Y - TS.Y * 0.5f - 8.f * S(), 14.f * S(), TS.Y + 16.f * S(), FLinearColor(1.f, 0.95f, 0.7f, 0.25f * Alpha));
+		}
+		Text(GS->BannerMedal, CX + 2.f * S(), Y + 2.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.6f * Alpha), MS, true, true);
+		Text(GS->BannerMedal, CX, Y, FLinearColor(1.f, 0.82f, 0.18f, Alpha), MS, true, true);
+		Y += TS.Y * 0.5f + 34.f * S();
+	}
+	const FString Line = GS->BannerCount > 1 ? FString::Printf(TEXT("ELIMINOU  %s   x%d"), *GS->BannerVictim.ToUpper(), GS->BannerCount)
+		: FString::Printf(TEXT("ELIMINOU  %s"), *GS->BannerVictim.ToUpper());
+	const float LS = 0.95f * (GS->BannerMedal.IsEmpty() ? Pop : 1.f);
+	const FVector2D LT = Measure(Line, LS);
+	Pill(CX - LT.X * 0.5f - 22.f * S(), Y - LT.Y * 0.5f - 6.f * S(), LT.X + 44.f * S(), LT.Y + 12.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.55f * Alpha),
+		FLinearColor(1.f, 0.35f, 0.3f, 0.6f * Alpha));
+	Text(Line, CX, Y, FLinearColor(1.f, 0.42f, 0.36f, Alpha), LS, true, true);
+	if (GS->bBannerHead && !GS->BannerMedal.StartsWith(TEXT("NA CABE")))
+	{
+		Text(TEXT("NA CABEÇA!"), CX, Y + LT.Y * 0.5f + 18.f * S(), FLinearColor(1.f, 0.9f, 0.3f, Alpha), 0.7f, true, true);
+	}
 }
 
 void ARatHUD::PlayPhaseSounds(const ARatuchoGameState* GS)
@@ -1555,11 +1604,30 @@ void ARatHUD::DrawDeathOverlay(const ARatuchoGameState* GS, ARatCharacter* Me)
 	{
 		return;
 	}
-	Panel(0.f, 0.f, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.3f, 0.f, 0.f, 0.25f));
+	const float Since = static_cast<float>(GetWorld()->GetTimeSeconds() - GS->LocalDeathTime);
+	// tela avermelha de leve e escurece nas bordas; o nome do assassino entra com um "soco"
+	Panel(0.f, 0.f, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.3f, 0.f, 0.f, 0.22f * FMath::Clamp(Since / 0.3f, 0.f, 1.f)));
+	const float Pop = 1.f + 0.4f * FMath::Square(1.f - FMath::Clamp(Since / 0.2f, 0.f, 1.f));
 	const FString Who = GS->LocalKilledBy.IsEmpty() ? TEXT("Você foi eliminado!") : FString::Printf(TEXT("%s eliminou você!"), *GS->LocalKilledBy);
-	Text(Who, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.38f, FLinearColor(1.f, 0.5f, 0.45f), 2.0f, true, true);
-	const float Left = FMath::Max(0.f, GS->RespawnDelay - static_cast<float>(GetWorld()->GetTimeSeconds() - GS->LocalDeathTime));
-	Text(FString::Printf(TEXT("Reaparecendo em %.1f s"), Left), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.46f, HudColors::White, 1.0f, true, true);
+	Text(Who, Canvas->ClipX * 0.5f + 2.f * S(), Canvas->ClipY * 0.2f + 2.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.6f), 1.7f * Pop, true, true);
+	Text(Who, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.2f, FLinearColor(1.f, 0.5f, 0.45f), 1.7f * Pop, true, true);
+	float Y = Canvas->ClipY * 0.2f + 46.f * S();
+	if (!GS->LocalKilledWith.IsEmpty())
+	{
+		Text(GS->LocalKilledWith, Canvas->ClipX * 0.5f, Y, FLinearColor(1.f, 0.85f, 0.6f), 0.85f, true, true);
+		Y += 30.f * S();
+	}
+	// vida que sobrou para quem te pegou (a câmera está virada para ele)
+	if (const APlayerState* KPS = GS->LocalKillerPS.Get())
+	{
+		if (const ARatCharacter* KR = Cast<ARatCharacter>(KPS->GetPawn()); KR && !KR->IsDead())
+		{
+			Text(FString::Printf(TEXT("Ficou com %d de vida"), FMath::CeilToInt(KR->GetHealth())), Canvas->ClipX * 0.5f, Y, HudColors::White, 0.7f, true, true);
+		}
+	}
+	const float Left = FMath::Max(0.f, GS->RespawnDelay - Since);
+	Text(FString::Printf(TEXT("Reaparecendo em %.1f s"), Left), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.72f, HudColors::White, 1.0f, true, true);
+	Bar(Canvas->ClipX * 0.5f - 160.f * S(), Canvas->ClipY * 0.72f + 22.f * S(), 320.f * S(), 6.f * S(), 1.f - Left / FMath::Max(0.1f, GS->RespawnDelay), HudColors::Cheese);
 }
 
 void ARatHUD::DrawScoreboard(const ARatuchoGameState* GS, const FString& Title, float TopY)

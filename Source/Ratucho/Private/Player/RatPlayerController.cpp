@@ -8,6 +8,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Characters/RatMovementComponent.h"
 #include "Combat/RatWeaponComponent.h"
+#include "Combat/RatProjectile.h"
 #include "Engine/Engine.h"
 #include "Game/RatSettings.h"
 #include "Engine/StaticMeshActor.h"
@@ -390,6 +391,48 @@ void ARatPlayerController::PlayerTick(float DeltaTime)
 	}
 
 	TickAutoMove(DeltaTime);
+}
+
+void ARatPlayerController::RatTestKill(int32 Mode)
+{
+	// 9 = sequência para captura: elimina 2 seguidos (dupla) e depois é eliminado (killcam), começando em 9 s
+	if (Mode == 9)
+	{
+		const float T0 = 9.f;
+		for (const TPair<float, int32>& Step : { TPair<float, int32>(T0, 0), TPair<float, int32>(T0 + 1.2f, 0), TPair<float, int32>(T0 + 5.f, 1) })
+		{
+			FTimerHandle H;
+			GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateUObject(this, &ARatPlayerController::RatTestKill, Step.Value), Step.Key, false);
+		}
+		return;
+	}
+	// passa pelo caminho real de dano (ApplyDirectHit -> TakeDamage -> Die -> GameMode/feed), só escolhe o alvo
+	ARatCharacter* Me = Cast<ARatCharacter>(GetPawn());
+	if (!HasAuthority() || !Me)
+	{
+		return;
+	}
+	ARatCharacter* Other = nullptr;
+	float Best = TNumericLimits<float>::Max();
+	for (ARatCharacter* R : TActorRange<ARatCharacter>(GetWorld()))
+	{
+		if (R != Me && !R->IsDead() && FVector::DistSquared(R->GetActorLocation(), Me->GetActorLocation()) < Best)
+		{
+			Best = FVector::DistSquared(R->GetActorLocation(), Me->GetActorLocation());
+			Other = R;
+		}
+	}
+	if (!Other)
+	{
+		return;
+	}
+	ARatCharacter* Victim = Mode == 0 ? Other : Me;
+	ARatCharacter* Killer = Mode == 0 ? Me : Other;
+	const FVector Dir = (Victim->GetActorLocation() - Killer->GetActorLocation()).GetSafeNormal();
+	const FVector At = Victim->GetActorLocation() + FVector(0.f, 0.f, 30.f);
+	const FHitResult Hit(Victim, Victim->GetCapsuleComponent(), At, -Dir);
+	ARatProjectile::ApplyDirectHit(Hit, 999.f, Dir, ERatWeaponType::Rifle, Killer->GetController(), Killer);
+	UE_LOG(LogRatucho, Display, TEXT("[TestKill] %s -> %s"), *Killer->GetDisplayName(), *Victim->GetDisplayName());
 }
 
 void ARatPlayerController::RatAutoMove(int32 Mode)

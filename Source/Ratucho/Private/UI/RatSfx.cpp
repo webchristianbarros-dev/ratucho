@@ -274,6 +274,96 @@ namespace
 			}
 			Volume = 0.7f; return true;
 		}
+		case ERatSfx::Reload:
+		case ERatSfx::ReloadDone:
+		case ERatSfx::DryFire:
+		{
+			// cliques metálicos: cada "clique" = estalo de ruído + ressonância curta de lata
+			struct FClick { float At, Hz, Gain; };
+			static const FClick Out1[] = { { 0.00f, 2400.f, 0.9f }, { 0.16f, 1700.f, 0.7f }, { 0.20f, 900.f, 0.5f } };   // solta o pente
+			static const FClick Out2[] = { { 0.00f, 1500.f, 0.8f }, { 0.09f, 2600.f, 1.0f } };                         // trava e engatilha
+			static const FClick Out3[] = { { 0.00f, 3200.f, 0.6f } };                                                 // gatilho no vazio
+			const FClick* Cl = Cue == ERatSfx::Reload ? Out1 : (Cue == ERatSfx::ReloadDone ? Out2 : Out3);
+			const int32 NC = Cue == ERatSfx::Reload ? 3 : (Cue == ERatSfx::ReloadDone ? 2 : 1);
+			const int32 N = Make(Cue == ERatSfx::DryFire ? 0.07f : 0.32f);
+			for (int32 c = 0; c < NC; ++c)
+			{
+				const int32 S0 = static_cast<int32>(Cl[c].At * SampleRate);
+				float Ph = 0.f;
+				for (int32 i = S0; i < N; ++i)
+				{
+					const float T = static_cast<float>(i - S0) / SampleRate;
+					Ph += 2.f * PI * Cl[c].Hz / SampleRate;
+					Out[i] += Cl[c].Gain * (0.8f * Rng.FRandRange(-1.f, 1.f) * FMath::Exp(-T * 300.f) + 0.45f * FMath::Sin(Ph) * FMath::Sin(Ph * 1.47f) * FMath::Exp(-T * 45.f));
+				}
+			}
+			if (Cue == ERatSfx::Reload)
+			{
+				// deslizar do pente (ruído filtrado subindo)
+				float Lp = 0.f;
+				const int32 A0 = static_cast<int32>(0.03f * SampleRate), A1 = static_cast<int32>(0.15f * SampleRate);
+				for (int32 i = A0; i < A1 && i < N; ++i)
+				{
+					Lp += (Rng.FRandRange(-1.f, 1.f) - Lp) * 0.25f;
+					Out[i] += 0.35f * Lp * FMath::Sin(PI * (i - A0) / static_cast<float>(A1 - A0));
+				}
+			}
+			Volume = Cue == ERatSfx::DryFire ? 0.45f : 0.55f; return true;
+		}
+		case ERatSfx::WeaponSwitch:
+		{
+			// "fwip-clic": sopro rápido + clique
+			const int32 N = Make(0.2f); float Lp = 0.f, Ph = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float T = static_cast<float>(i) / SampleRate;
+				Lp += (Rng.FRandRange(-1.f, 1.f) - Lp) * FMath::Lerp(0.05f, 0.5f, FMath::Min(1.f, T / 0.1f));
+				float S = 0.6f * Lp * FMath::Sin(PI * FMath::Min(1.f, T / 0.12f));
+				if (T > 0.12f)
+				{
+					const float U = T - 0.12f;
+					Ph += 2.f * PI * 2100.f / SampleRate;
+					S += 0.7f * Rng.FRandRange(-1.f, 1.f) * FMath::Exp(-U * 280.f) + 0.35f * FMath::Sin(Ph) * FMath::Exp(-U * 50.f);
+				}
+				Out[i] = S;
+			}
+			Volume = 0.45f; return true;
+		}
+		case ERatSfx::Hurt:
+		{
+			// guincho de rato: chirp agudo que sobe e cai, com tremido
+			const int32 N = Make(0.16f); float Ph = 0.f;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const float A = static_cast<float>(i) / N;
+				const float F = (A < 0.3f ? FMath::Lerp(2200.f, 3400.f, A / 0.3f) : FMath::Lerp(3400.f, 1900.f, (A - 0.3f) / 0.7f)) * (1.f + 0.05f * FMath::Sin(A * 2.f * PI * 9.f));
+				Ph += 2.f * PI * F / SampleRate;
+				const float Env = FMath::Min(1.f, A / 0.08f) * FMath::Square(1.f - A);
+				Out[i] = (0.7f * FMath::Sin(Ph) + 0.2f * FMath::Sin(2.f * Ph)) * Env;
+			}
+			Volume = 0.42f; return true;
+		}
+		case ERatSfx::Medal:
+		{
+			// recompensa: arpejo brilhante (sol-dó-mi-sol) com sininho por cima
+			static const float Notes[] = { 783.99f, 1046.5f, 1318.5f, 1568.f };
+			const float Step = 0.075f;
+			const int32 N = Make(Step * 4 + 0.45f);
+			for (int32 k = 0; k < 4; ++k)
+			{
+				const int32 S0 = static_cast<int32>(k * Step * SampleRate);
+				float Ph = 0.f, Ph2 = 0.f;
+				for (int32 i = S0; i < N; ++i)
+				{
+					const float T = static_cast<float>(i - S0) / SampleRate;
+					Ph += 2.f * PI * Notes[k] / SampleRate;
+					Ph2 += 2.f * PI * Notes[k] * 2.76f / SampleRate;   // parcial de sino
+					const float Env = FMath::Min(1.f, T / 0.004f) * FMath::Exp(-T * (k == 3 ? 4.f : 9.f));
+					Out[i] += 0.28f * (0.6f * FMath::Sin(Ph) + 0.25f * Square(Ph) + 0.3f * FMath::Sin(Ph2) * FMath::Exp(-T * 14.f)) * Env;
+				}
+			}
+			Volume = 0.6f; return true;
+		}
 		default:
 			return false;
 		}

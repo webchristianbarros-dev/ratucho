@@ -138,6 +138,8 @@ void ARatCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(ARatCharacter, Health);
 	DOREPLIFETIME(ARatCharacter, bIsDead);
 	DOREPLIFETIME(ARatCharacter, InvulnerableUntil);
+	DOREPLIFETIME(ARatCharacter, DeathDir);
+	DOREPLIFETIME(ARatCharacter, bKillHead);
 	DOREPLIFETIME(ARatCharacter, DrivenVehicle);
 	DOREPLIFETIME(ARatCharacter, bAiming);
 }
@@ -242,6 +244,20 @@ float ARatCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 		return 0.f;
 	}
 
+	// arma/região do golpe (os tiros avisam antes; o resto = "outro")
+	const uint8 HitWeapon = PendingHitWeapon;
+	const bool bHitHead = bPendingHitHead;
+	PendingHitWeapon = 255;
+	bPendingHitHead = false;
+	if (DamageEvent.IsOfType(FPointDamageEvent::ClassID))
+	{
+		LastHitDir = static_cast<const FPointDamageEvent&>(DamageEvent).ShotDirection.GetSafeNormal2D();
+	}
+	else if (DamageCauser)
+	{
+		LastHitDir = (GetActorLocation() - DamageCauser->GetActorLocation()).GetSafeNormal2D();
+	}
+
 	const float Applied = FMath::Min(Health, DamageAmount);
 	const float Old = Health;
 	Health -= Applied;
@@ -257,6 +273,9 @@ float ARatCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageEv
 
 	if (Health <= 0.f)
 	{
+		KillWeapon = HitWeapon;
+		bKillHead = bHitHead;
+		DeathDir = LastHitDir;
 		Die(EventInstigator);
 	}
 	return Applied;
@@ -325,6 +344,12 @@ void ARatCharacter::OnRep_Health(float OldHealth)
 	{
 		DamageFlash = 1.f;
 		VisualScale = FVector(1.15f, 1.15f, 0.85f);
+		HurtTilt = 1.f;
+		// quem levou o tiro ouve um guincho de dor (só o dono, em 2D)
+		if (IsLocallyControlled() && !IsBotControlled() && Health > 0.f)
+		{
+			RatSfx::PlayCue(this, ERatSfx::Hurt, nullptr, FMath::FRandRange(0.92f, 1.1f));
+		}
 	}
 }
 
@@ -858,6 +883,21 @@ void ARatCharacter::Tick(float DeltaSeconds)
 		const float Since = static_cast<float>(GetWorld()->GetTimeSeconds() - LastFireVisualTime);
 		FollowCamera->SetFieldOfView(FollowCamera->FieldOfView + 2.2f * FMath::Max(0.f, 1.f - Since / 0.09f) * (1.f - 0.6f * AimBlend));
 	}
+	// Killcam (local, morto): a câmera se afasta do corpo e vira para quem te eliminou
+	if (IsLocallyControlled() && !IsBotControlled() && bIsDead && Controller && CameraBoom)
+	{
+		KillCamBlend = FMath::Min(1.f, KillCamBlend + DeltaSeconds * 1.2f);
+		CameraBoom->TargetArmLength = FMath::Lerp(DefaultArm, 430.f, FMath::SmoothStep(0.f, 1.f, KillCamBlend));
+		const ARatuchoGameState* KGS = GetWorld()->GetGameState<ARatuchoGameState>();
+		const APlayerState* KPS = KGS ? KGS->LocalKillerPS.Get() : nullptr;
+		const APawn* KP = KPS ? KPS->GetPawn() : nullptr;
+		if (KP && KP != this && GetWorld()->GetTimeSeconds() - KGS->LocalDeathTime < 10.0)
+		{
+			FRotator Want = (KP->GetActorLocation() - GetActorLocation()).Rotation();
+			Want.Pitch = FMath::Clamp(Want.Pitch - 14.f, -50.f, 15.f);
+			Controller->SetControlRotation(FMath::RInterpTo(Controller->GetControlRotation(), Want, DeltaSeconds, 3.5f));
+		}
+	}
 	// Coice da câmera (local): sobe rápido e volta ~60% devagar, como num FPS
 	if (IsLocallyControlled() && Controller && !IsBotControlled() && (RecoilPending > 0.001f || RecoilToRecover > 0.001f))
 	{
@@ -910,11 +950,15 @@ void ARatCharacter::Tick(float DeltaSeconds)
 			FVector Off = BaseLoc;
 			FRotator R = FRotator::ZeroRotator;
 			FVector Sc = FVector::OneVector;
+			// o tiro empurra o corpo: voa para longe de quem atirou (no espaço local do rato) e capota
+			const FVector Push = GetActorTransform().InverseTransformVectorNoScale(FVector(DeathDir)) * (bKillHead ? 150.f : 105.f);
+			const float Fly = FMath::Clamp(T / 0.32f, 0.f, 1.f);
+			Off += Push * (1.f - FMath::Square(1.f - Fly));
 			if (T < 0.32f)
 			{
 				const float A = T / 0.32f;
-				Off.Z += 75.f * FMath::Sin(A * PI);                  // salto
-				R = FRotator(90.f * A, 720.f * A, 0.f);               // gira e vai deitando
+				Off.Z += (bKillHead ? 95.f : 75.f) * FMath::Sin(A * PI);   // salto
+				R = FRotator(90.f * A, (bKillHead ? 1080.f : 720.f) * A, 0.f);   // gira e vai deitando
 				Sc = FVector(1.f - 0.15f * FMath::Sin(A * PI), 1.f - 0.15f * FMath::Sin(A * PI), 1.f + 0.25f * FMath::Sin(A * PI));
 			}
 			else
@@ -934,6 +978,14 @@ void ARatCharacter::Tick(float DeltaSeconds)
 					Sc *= FMath::Max(0.f, 1.f - C * C);                // encolhe até sumir
 					R.Yaw += 540.f * C;
 				}
+			}
+			// estrelinhas girando sobre a cabeça enquanto está "apagado" (tonto de desenho animado)
+			if (T > 0.45f && T < 2.3f && FMath::FloorToInt(T0 / 0.22f) != FMath::FloorToInt(T / 0.22f))
+			{
+				const float Ang = T * 7.f;
+				const FVector Head = VisualRoot->GetComponentTransform().TransformPosition(FVector(0.f, 0.f, 70.f));
+				const FVector At = Head + FVector(FMath::Cos(Ang) * 26.f, FMath::Sin(Ang) * 26.f, 18.f);
+				ARatImpactFX::SpawnBurst(GetWorld(), At, FVector::UpVector, FLinearColor(1.f, 0.9f, 0.25f), 0.12f, 2, 60.f);
 			}
 			if (T0 < 2.4f && T >= 2.4f)
 			{
@@ -973,7 +1025,10 @@ void ARatCharacter::Tick(float DeltaSeconds)
 			CelebrateTime = 0.f;
 			VisualRoot->SetRelativeLocation(BaseLoc);
 			VisualRoot->SetRelativeScale3D(VisualScale);
-			VisualRoot->SetRelativeRotation(FMath::RInterpTo(VisualRoot->GetRelativeRotation(), Target, DeltaSeconds, 12.f));
+			// tranco ao levar dano: balança para o lado e volta (some em ~0.3 s)
+			HurtTilt = FMath::Max(0.f, HurtTilt - DeltaSeconds * 3.5f);
+			AliveRot = FMath::RInterpTo(AliveRot, Target, DeltaSeconds, 12.f);
+			VisualRoot->SetRelativeRotation(HurtTilt > 0.f ? AliveRot + FRotator(-9.f * HurtTilt, 0.f, 14.f * HurtTilt * FMath::Sin(HurtTilt * 18.f)) : AliveRot);
 		}
 
 		// Invulnerabilidade pós-respawn: pisca discretamente.

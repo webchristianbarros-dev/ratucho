@@ -43,6 +43,8 @@ private:
 	void DrawFeed(const ARatuchoGameState* GS);
 	void DrawScoreboard(const ARatuchoGameState* GS, const FString& Title, float TopY);
 	void DrawDeathOverlay(const ARatuchoGameState* GS, ARatCharacter* Me);
+	/** Faixa central "ELIMINOU Fulano" + medalha (dupla, sequência, vingança...). */
+	void DrawKillBanner(const ARatuchoGameState* GS);
 	void DrawEndScreen(const ARatuchoGameState* GS);
 	void DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me);
 	/** Placas do placar: objetivo da partida e dica de onde o queijo está. */

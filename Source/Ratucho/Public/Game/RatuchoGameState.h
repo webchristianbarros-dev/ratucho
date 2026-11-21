@@ -53,6 +53,15 @@ public:
 	/** Local (não replicado): quem eliminou o jogador desta máquina por último. */
 	FString LocalKilledBy;
 	double LocalDeathTime = -100.0;
+	TWeakObjectPtr<APlayerState> LocalKillerPS;   // killcam
+	FString LocalKilledWith;                      // "com o Rifle (na cabeça!)"
+
+	/** Local: faixa central de quem acabou de eliminar alguém nesta máquina. */
+	FString BannerVictim;
+	FString BannerMedal;
+	bool bBannerHead = false;
+	double BannerTime = -100.0;
+	int32 BannerCount = 0;   // eliminações seguidas exibidas (x2, x3...)
 
 	UFUNCTION(BlueprintPure, Category = "Ratucho")
 	float GetPhaseTimeRemaining() const;
@@ -63,7 +72,7 @@ public:
 
 	// --- Feed (apresentação; o resultado oficial já está no estado replicado) ---
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastKillFeed(APlayerState* Killer, APlayerState* Victim);
+	void MulticastKillFeed(APlayerState* Killer, APlayerState* Victim, uint8 Weapon, bool bHeadshot, const FString& Medal, int32 EndedStreak);
 
 	/** O gato pegou um rato. */
 	UFUNCTION(NetMulticast, Reliable)

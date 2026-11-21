@@ -88,6 +88,12 @@ protected:
 	UFUNCTION()
 	void OnRep_WeaponType();
 
+	UFUNCTION()
+	void OnRep_Reloading();
+	/** Som da recarga (início/fim): o dono ouve em 2D, os outros no lugar. */
+	void PlayReloadSound(bool bStart) const;
+	bool bDryClicked = false;
+
 private:
 	ARatCharacter* GetRat() const;
 	bool CanFireNow(double Now) const;
@@ -106,7 +112,7 @@ private:
 	UPROPERTY(Replicated)
 	int32 Ammo = 0;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_Reloading)
 	bool bReloading = false;
 
 	UPROPERTY(Replicated)

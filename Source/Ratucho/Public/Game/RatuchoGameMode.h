@@ -92,6 +92,7 @@ private:
 	int32 HostCharacter = 0;
 	int32 NextHumanIndex = 1;
 	int32 LastCountdownSecond = -1;
+	int32 RoundKills = 0;   // "primeiro abate" da rodada
 	FTimerHandle MatchTimer;
 	TMap<TWeakObjectPtr<AController>, FTimerHandle> RespawnTimers;
 	TArray<TWeakObjectPtr<ARatBotController>> Bots;

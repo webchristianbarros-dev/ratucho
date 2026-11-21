@@ -44,7 +44,17 @@ public:
 	{
 		Kills = 0;
 		Deaths = 0;
+		Streak = 0;
+		Multi = 0;
+		LastKillTime = -100.0;
+		Nemesis.Reset();
 	}
+
+	// --- Só no servidor: sequência de eliminações (medalhas) ---
+	int32 Streak = 0;          // eliminações seguidas sem morrer
+	int32 Multi = 0;           // eliminações em sequência rápida (<= 4 s entre elas)
+	double LastKillTime = -100.0;
+	TWeakObjectPtr<APlayerState> Nemesis;   // quem te eliminou por último (vingança)
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 };

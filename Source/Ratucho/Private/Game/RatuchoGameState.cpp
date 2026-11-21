@@ -72,18 +72,42 @@ void ARatuchoGameState::PushFeed(const FString& Text, const FLinearColor& Color)
 	UE_LOG(LogRatucho, Display, TEXT("[Feed][%s] %s"), HasAuthority() ? TEXT("Server") : TEXT("Client"), *Text);
 }
 
-void ARatuchoGameState::MulticastKillFeed_Implementation(APlayerState* Killer, APlayerState* Victim)
+void ARatuchoGameState::MulticastKillFeed_Implementation(APlayerState* Killer, APlayerState* Victim, uint8 Weapon, bool bHeadshot, const FString& Medal, int32 EndedStreak)
 {
 	FString Text;
 	FLinearColor Color = FLinearColor::White;
+	const double Now = GetWorld()->GetTimeSeconds();
+	const FString WeaponName = Weapon < static_cast<uint8>(ERatWeaponType::GooGun) + 1
+		? RatuchoDefaults::MakeWeaponStats(static_cast<ERatWeaponType>(Weapon)).DisplayName.ToString() : FString();
+	FString With = WeaponName.IsEmpty() ? FString() : FString::Printf(TEXT(" · %s"), *WeaponName);
+	if (bHeadshot)
+	{
+		With += TEXT(" · NA CABEÇA");
+	}
 	if (IsLocal(Victim))
 	{
 		LocalKilledBy = (Killer && Killer != Victim) ? Killer->GetPlayerName() : FString();
-		LocalDeathTime = GetWorld()->GetTimeSeconds();
+		LocalKillerPS = (Killer && Killer != Victim) ? Killer : nullptr;
+		LocalKilledWith = WeaponName.IsEmpty() ? FString() : FString::Printf(TEXT("com %s%s"), *WeaponName, bHeadshot ? TEXT(" — na cabeça!") : TEXT(""));
+		LocalDeathTime = Now;
+		BannerCount = 0;
+	}
+	if (Killer && Killer != Victim && IsLocal(Killer))
+	{
+		// faixa central para quem eliminou: "ELIMINOU Fulano" (+ medalha) e um som de recompensa
+		BannerCount = (Now - BannerTime < 4.0) ? BannerCount + 1 : 1;
+		BannerVictim = Victim ? Victim->GetPlayerName() : FString(TEXT("alguém"));
+		BannerMedal = Medal;
+		bBannerHead = bHeadshot;
+		BannerTime = Now;
+		if (!Medal.IsEmpty())
+		{
+			RatSfx::PlayCue(this, ERatSfx::Medal, nullptr, 1.f + 0.06f * FMath::Min(BannerCount - 1, 4));
+		}
 	}
 	if (Killer && Killer != Victim)
 	{
-		Text = FString::Printf(TEXT("%s eliminou %s!"), *DescribeForLocal(Killer, true), *DescribeForLocal(Victim, false));
+		Text = FString::Printf(TEXT("%s eliminou %s%s"), *DescribeForLocal(Killer, true), *DescribeForLocal(Victim, false), *With);
 		if (IsLocal(Killer))
 		{
 			Color = FLinearColor(0.4f, 1.f, 0.4f);
@@ -99,6 +123,15 @@ void ARatuchoGameState::MulticastKillFeed_Implementation(APlayerState* Killer, A
 		Color = FLinearColor(0.8f, 0.8f, 0.8f);
 	}
 	PushFeed(Text, Color);
+	if (Killer && !Medal.IsEmpty() && !IsLocal(Killer))
+	{
+		PushFeed(FString::Printf(TEXT("%s: %s"), *Killer->GetPlayerName(), *Medal), FLinearColor(1.f, 0.62f, 0.2f));
+	}
+	if (EndedStreak >= 3)
+	{
+		PushFeed(FString::Printf(TEXT("%s acabou com a sequência de %d de %s!"), *DescribeForLocal(Killer, true), EndedStreak, *DescribeForLocal(Victim, false)),
+			FLinearColor(1.f, 0.62f, 0.2f));
+	}
 }
 
 void ARatuchoGameState::MulticastCatFeed_Implementation(APlayerState* Victim)
@@ -106,6 +139,8 @@ void ARatuchoGameState::MulticastCatFeed_Implementation(APlayerState* Victim)
 	if (IsLocal(Victim))
 	{
 		LocalKilledBy = TEXT("O gato");
+		LocalKillerPS = nullptr;
+		LocalKilledWith.Reset();
 		LocalDeathTime = GetWorld()->GetTimeSeconds();
 	}
 	PushFeed(FString::Printf(TEXT("O gato pegou %s!"), *DescribeForLocal(Victim, false)),

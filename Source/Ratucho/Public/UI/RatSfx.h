@@ -40,6 +40,13 @@ enum class ERatSfx : uint8
 	// acerto na cabeça e explosão (ketchup)
 	Headshot,
 	Explosion,
+	// armas e combate
+	Reload,
+	ReloadDone,
+	DryFire,
+	WeaponSwitch,
+	Hurt,
+	Medal,
 	Count
 };
 

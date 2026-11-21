@@ -12,6 +12,7 @@
 #include "Net/UnrealNetwork.h"
 #include "RatuchoLog.h"
 #include "TimerManager.h"
+#include "UI/RatSfx.h"
 
 URatWeaponComponent::URatWeaponComponent()
 {
@@ -82,6 +83,10 @@ void URatWeaponComponent::OnRep_WeaponType()
 	if (ARatCharacter* Rat = GetRat())
 	{
 		Rat->UpdateWeaponVisual(WeaponType);
+		if (Rat->IsLocallyControlled() && !Rat->IsBotControlled() && Rat->HasActorBegunPlay())
+		{
+			RatSfx::PlayCue(Rat, ERatSfx::WeaponSwitch);
+		}
 	}
 }
 
@@ -100,6 +105,10 @@ void URatWeaponComponent::ServerResetState()
 void URatWeaponComponent::SetTriggerHeld(bool bHeld)
 {
 	bTriggerHeld = bHeld;
+	if (!bHeld)
+	{
+		bDryClicked = false;
+	}
 }
 
 void URatWeaponComponent::RequestReload()
@@ -273,6 +282,12 @@ void URatWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 	if (Ammo <= 0)
 	{
+		// gatilho no vazio: um clique por aperto (avisa que acabou a munição)
+		if (!bDryClicked)
+		{
+			bDryClicked = true;
+			RatSfx::PlayCue(Rat, ERatSfx::DryFire);
+		}
 		if (!bReloading)
 		{
 			RequestReload();
@@ -435,6 +450,7 @@ void URatWeaponComponent::StartReload()
 		return;
 	}
 	bReloading = true;
+	PlayReloadSound(true);   // servidor/host (os clientes tocam no OnRep)
 	const AGameStateBase* GS = GetWorld()->GetGameState();
 	ReloadStartServerTime = GS ? static_cast<float>(GS->GetServerWorldTimeSeconds()) : 0.f;
 	GetWorld()->GetTimerManager().SetTimer(ReloadTimer, this, &URatWeaponComponent::FinishReload, FMath::Max(0.05f, GetStats().ReloadTime), false);
@@ -444,4 +460,29 @@ void URatWeaponComponent::FinishReload()
 {
 	bReloading = false;
 	Ammo = GetStats().MagazineSize;
+	PlayReloadSound(false);
+}
+
+void URatWeaponComponent::OnRep_Reloading()
+{
+	PlayReloadSound(bReloading);
+}
+
+void URatWeaponComponent::PlayReloadSound(bool bStart) const
+{
+	const ARatCharacter* Rat = GetRat();
+	if (!Rat || Rat->IsDead() || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	const ERatSfx Cue = bStart ? ERatSfx::Reload : ERatSfx::ReloadDone;
+	if (Rat->IsLocallyControlled() && !Rat->IsBotControlled())
+	{
+		RatSfx::PlayCue(Rat, Cue);
+	}
+	else
+	{
+		const FVector L = Rat->GetActorLocation();
+		RatSfx::PlayCue(Rat, Cue, &L, 1.f, 0.7f);
+	}
 }

@@ -259,6 +259,7 @@ bool ARatProjectile::ApplyDirectHit(const FHitResult& Hit, float Damage, const F
 	const float Mul = bHead ? (Weapon == ERatWeaponType::Rifle ? 2.f : (Weapon == ERatWeaponType::CheesePistol ? 1.6f : 1.3f)) : 1.f;
 	const float Amount = Damage * Mul;
 	FPointDamageEvent Event(Amount, Hit, Dir, nullptr);
+	Rat->SetPendingHitInfo(Weapon, bHead);
 	const float Applied = Rat->TakeDamage(Amount, Event, Shooter, Causer);
 	if (Applied > 0.f)
 	{
@@ -314,6 +315,7 @@ void ARatProjectile::HandleStop(const FHitResult& Hit)
 			}
 			const float Amount = SplashDamage * FMath::Lerp(1.f, 0.3f, D / SplashRadius);
 			FPointDamageEvent Event(Amount, Hit, (R->GetActorLocation() - C).GetSafeNormal(), nullptr);
+			R->SetPendingHitInfo(Visual.Weapon, false);
 			if (R->TakeDamage(Amount, Event, InstController, this) > 0.f)
 			{
 				bHitRat = true;
@@ -378,16 +380,25 @@ ARatImpactFX::ARatImpactFX()
 	{
 		Mesh->SetMaterial(0, SolidMat.Object);
 	}
+	// clarão aditivo de borda suave (Tools/Unreal/make_fx_glow.py); sem ele cai na esfera sólida antiga
+	GlowMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Ratucho/Materials/Master/M_RatFXGlow.M_RatFXGlow"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	Mesh->SetTranslucentSortPriority(10);
 	InitialLifeSpan = 0.4f;
 }
 
 void ARatImpactFX::Init(const FLinearColor& Color, float Size)
 {
 	MaxSize = Size;
-	if (UMaterialInstanceDynamic* MID = Mesh->CreateAndSetMaterialInstanceDynamic(0))
+	if (GlowMat)
 	{
-		MID->SetVectorParameterValue(TEXT("Color"), Color);
-		MID->SetScalarParameterValue(TEXT("Emissive"), 2.f);
+		Mesh->SetMaterial(0, GlowMat);
+	}
+	FxMID = Mesh->CreateAndSetMaterialInstanceDynamic(0);
+	if (FxMID)
+	{
+		FxMID->SetVectorParameterValue(TEXT("Color"), Color);
+		FxMID->SetScalarParameterValue(TEXT("Emissive"), GlowMat ? 4.f : 2.f);
+		FxMID->SetScalarParameterValue(TEXT("Fade"), 1.f);
 	}
 	SetActorScale3D(FVector(0.05f));
 }
@@ -444,8 +455,13 @@ void ARatImpactFX::Tick(float DeltaSeconds)
 		return;
 	}
 	const float A = FMath::Clamp(Age / Lifetime, 0.f, 1.f);
-	const float S = FMath::Lerp(0.05f, MaxSize, FMath::Sqrt(A)) * (1.f - A * 0.6f);
+	// com o brilho aditivo o clarão cresce e APAGA (antes encolhia uma bola sólida que tapava a tela)
+	const float S = GlowMat ? FMath::Lerp(0.05f, MaxSize, FMath::Sqrt(A)) : FMath::Lerp(0.05f, MaxSize, FMath::Sqrt(A)) * (1.f - A * 0.6f);
 	SetActorScale3D(FVector(FMath::Max(0.01f, S)));
+	if (FxMID && GlowMat)
+	{
+		FxMID->SetScalarParameterValue(TEXT("Fade"), FMath::Square(1.f - A));
+	}
 	if (A >= 1.f)
 	{
 		Destroy();

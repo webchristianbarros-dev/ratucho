@@ -200,6 +200,7 @@ void ARatuchoGameMode::StartRound()
 	GS->Phase = ERatMatchPhase::InProgress;
 	GS->PhaseEndServerTime = GS->GetServerWorldTimeSeconds() + RoundDuration;
 	SpawnCheese();
+	RoundKills = 0;
 	GS->MulticastAnnouncement(TEXT("Valendo! Pegue o queijo e segure até o fim."));
 	UE_LOG(LogRatucho, Display, TEXT("Rodada %d iniciada (%.0f s)"), GS->RoundNumber, RoundDuration);
 }
@@ -606,13 +607,43 @@ void ARatuchoGameMode::OnRatKilled(ARatCharacter* Victim, AController* Killer)
 	UE_LOG(LogRatucho, Display, TEXT("[Kill] %s eliminado por %s"), VictimPS ? *VictimPS->GetPlayerName() : TEXT("?"),
 		KillerPS ? *KillerPS->GetPlayerName() : TEXT("-"));
 
-	if (VictimPS)
-	{
-		VictimPS->Deaths++;
-	}
+	// medalhas: multi-eliminação, sequência, vingança, primeiro abate, tiro na cabeça (uma só, a mais rara)
+	const bool bHead = Victim && Victim->WasKillHeadshot();
+	FString Medal;
 	if (KillerPS)
 	{
 		KillerPS->Kills++;
+		const double Now = GetWorld()->GetTimeSeconds();
+		KillerPS->Multi = (Now - KillerPS->LastKillTime <= 4.0) ? KillerPS->Multi + 1 : 1;
+		KillerPS->LastKillTime = Now;
+		KillerPS->Streak++;
+		const bool bRevenge = VictimPS && KillerPS->Nemesis.Get() == VictimPS;
+		if (bRevenge)
+		{
+			KillerPS->Nemesis.Reset();
+		}
+		if (KillerPS->Multi >= 4)          { Medal = TEXT("RATAZANA ALUCINADA!"); }
+		else if (KillerPS->Multi == 3)     { Medal = TEXT("ELIMINAÇÃO TRIPLA!"); }
+		else if (KillerPS->Multi == 2)     { Medal = TEXT("ELIMINAÇÃO DUPLA!"); }
+		else if (KillerPS->Streak == 8)    { Medal = TEXT("REI DA COZINHA!"); }
+		else if (KillerPS->Streak == 5)    { Medal = TEXT("IMPARÁVEL!"); }
+		else if (KillerPS->Streak == 3)    { Medal = TEXT("EM SEQUÊNCIA!"); }
+		else if (bRevenge)                 { Medal = TEXT("VINGANÇA!"); }
+		else if (RoundKills == 0)          { Medal = TEXT("PRIMEIRO ABATE!"); }
+		else if (bHead)                    { Medal = TEXT("NA CABEÇA!"); }
+		++RoundKills;
+	}
+	int32 EndedStreak = 0;
+	if (VictimPS)
+	{
+		VictimPS->Deaths++;
+		EndedStreak = VictimPS->Streak;
+		VictimPS->Streak = 0;
+		VictimPS->Multi = 0;
+		if (KillerPS)
+		{
+			VictimPS->Nemesis = KillerPS;
+		}
 	}
 	if (GS)
 	{
@@ -622,7 +653,7 @@ void ARatuchoGameMode::OnRatKilled(ARatCharacter* Victim, AController* Killer)
 		}
 		else
 		{
-			GS->MulticastKillFeed(KillerPS, VictimPS);
+			GS->MulticastKillFeed(KillerPS, VictimPS, Victim ? Victim->GetKillWeapon() : 255, bHead, Medal, EndedStreak);
 		}
 	}
 
