@@ -462,9 +462,13 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			{
 				const UStaticMesh* M = It->GetStaticMeshComponent() ? It->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
 				const FString N = GetNameSafe(M);
+				if (It->IsHidden())
+				{
+					continue;   // móvel antigo guardado (trocado pelo novo)
+				}
 				for (const TCHAR* W : Wanted)
 				{
-					if (N.Equals(FString(TEXT("SM_RZ_")) + W)) { Pieces.Add(*It); break; }
+					if (N.Equals(FString(TEXT("SM_RZ_")) + W) || N.Equals(FString(TEXT("SM_K_")) + W)) { Pieces.Add(*It); break; }
 				}
 			}
 			PieceIdx = 0; PieceTime = 999.f;

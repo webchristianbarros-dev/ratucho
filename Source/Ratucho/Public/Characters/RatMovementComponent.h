@@ -11,6 +11,7 @@ enum class ERatCustomMovement : uint8
 {
 	None  = 0 UMETA(Hidden),
 	Climb = 1 UMETA(DisplayName = "Climb"),
+	Mantle = 2 UMETA(DisplayName = "Mantle"),   // passando por cima de uma borda (caminho animado: sai, sobe, entra)
 };
 
 /**
@@ -120,6 +121,13 @@ private:
 	/** Escalando e travado embaixo de um beiral com parede na frente: sai de baixo e continua pela face de fora. */
 	bool TryStepOutUnderLip(const FVector& Loc, float R, float HH, const FVector& Facing);
 	float ClimbStallTime = 0.f;
+	// Subida pela borda: caminho em 3 trechos (para fora da borda, para cima, para dentro do tampo)
+	void StartMantle(const FVector& From, const FVector& Out, const FVector& Up, const FVector& Stand, const FVector& Facing);
+	void PhysMantle(float DeltaTime, int32 Iterations);
+	FVector MantlePts[4];
+	FVector MantleFacing = FVector::ForwardVector;
+	float MantleT = 0.f;
+	float MantleDur = 0.5f;
 	float BulgePushTime = 0.f;   // empurrando uma base arredondada sem conseguir agarrar
 	AClimbVolume* FindClimbVolume() const;
 	bool ShouldEnterClimb(const AClimbVolume* Volume) const;

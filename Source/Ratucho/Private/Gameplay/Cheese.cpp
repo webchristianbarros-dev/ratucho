@@ -50,7 +50,7 @@ ACheese::ACheese()
 	// Cubo de queijo com furos (Tripo, ~45 cm, origem na base). Base no chão: desce o raio da colisão.
 	// Se o asset novo não existir, cai para a cunha antiga do Blender.
 	// RATAZANA: o gorgonzola (modelo próprio, 50 cm, origem na base) é o queijo da partida.
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Gorgonzola(TEXT("/Game/Ratucho/Assets/Ratazana/SM_Gorgonzola.SM_Gorgonzola"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Gorgonzola(TEXT("/Game/Ratucho/Assets/Kitchen/SM_K_Gorgonzola.SM_K_Gorgonzola"));
 	float ArtScale = 1.0f;
 	if (Gorgonzola.Succeeded())
 	{

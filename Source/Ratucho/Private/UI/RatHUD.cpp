@@ -904,7 +904,7 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
 		{
 			const UStaticMeshComponent* SMC = It->GetStaticMeshComponent();
-			if (!SMC || !SMC->GetStaticMesh())
+			if (!SMC || !SMC->GetStaticMesh() || It->IsHidden())
 			{
 				continue;
 			}
@@ -922,7 +922,7 @@ void ARatHUD::DrawMinimap(const ARatuchoGameState* GS, ARatCharacter* Me)
 				continue;
 			}
 			const bool bShell = MeshName.Contains(TEXT("Wall")) || MeshName.Contains(TEXT("Floor")) || MeshName.Contains(TEXT("Window")) || MeshName.Contains(TEXT("Door"));
-			if (bShell || (!MeshName.StartsWith(TEXT("SM_RZ_")) && !MeshName.StartsWith(TEXT("SM_KK_")) && !MeshName.StartsWith(TEXT("SM_Bookcase")) && !MeshName.StartsWith(TEXT("SM_TrashCan"))))
+			if (bShell || (!MeshName.StartsWith(TEXT("SM_RZ_")) && !MeshName.StartsWith(TEXT("SM_K_")) && !MeshName.StartsWith(TEXT("SM_KK_")) && !MeshName.StartsWith(TEXT("SM_Bookcase")) && !MeshName.StartsWith(TEXT("SM_TrashCan"))))
 			{
 				continue;
 			}
@@ -1368,7 +1368,11 @@ FString ARatHUD::NearestLandmark(const FVector& P)
 				continue;
 			}
 			FString N = M->GetName();
-			if (N.RemoveFromStart(TEXT("SM_RZ_")))
+			if (It->IsHidden())
+			{
+				continue;   // móvel antigo guardado
+			}
+			if (N.RemoveFromStart(TEXT("SM_RZ_")) || N.RemoveFromStart(TEXT("SM_K_")))
 			{
 				if (const FString* Ph = Names.Find(N))
 				{

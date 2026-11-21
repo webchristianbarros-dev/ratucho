@@ -74,12 +74,12 @@ ARatCat::ARatCat()
 	};
 	RigBody = MakePart(TEXT("RigBody"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_Body.SM_CatRig_Body"), FVector::ZeroVector);
 	RigLegs = {
-		MakePart(TEXT("RigLegFL"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegFL.SM_CatRig_LegFL"), FVector(60.96f, -48.27f, 122.49f)),
-		MakePart(TEXT("RigLegFR"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegFR.SM_CatRig_LegFR"), FVector(60.3f, 49.49f, 122.49f)),
-		MakePart(TEXT("RigLegBL"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegBL.SM_CatRig_LegBL"), FVector(-89.27f, -57.14f, 122.49f)),
-		MakePart(TEXT("RigLegBR"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegBR.SM_CatRig_LegBR"), FVector(-88.31f, 58.39f, 122.49f)),
+		MakePart(TEXT("RigLegFL"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegFL.SM_CatRig_LegFL"), FVector(80.22f, -51.59f, 176.82f)),
+		MakePart(TEXT("RigLegFR"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegFR.SM_CatRig_LegFR"), FVector(80.22f, 75.36f, 176.82f)),
+		MakePart(TEXT("RigLegBL"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegBL.SM_CatRig_LegBL"), FVector(-13.57f, -26.2f, 164.36f)),
+		MakePart(TEXT("RigLegBR"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_LegBR.SM_CatRig_LegBR"), FVector(-13.57f, 49.97f, 164.36f)),
 	};
-	RigTail = MakePart(TEXT("RigTail"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_Tail.SM_CatRig_Tail"), FVector(-122.69f, 0.87f, 171.57f));
+	RigTail = MakePart(TEXT("RigTail"), TEXT("/Game/Ratucho/Characters/Ratazana/Cat/SM_CatRig_Tail.SM_CatRig_Tail"), FVector(-47.5f, 11.89f, 196.51f));
 
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	Move->bRunPhysicsWithNoController = true;
@@ -834,7 +834,7 @@ void ARatCat::UpdateRig(float Dt, float Speed)
 	//                          FL     FR     BL      BR
 	const float WalkOff[4] = { 0.f,   PI,    PI,     0.f };
 	const float RunOff[4] = { 0.f,   0.35f, PI,     PI + 0.35f };
-	static const FVector Pivots[4] = { FVector(60.96f, -48.27f, 122.49f), FVector(60.3f, 49.49f, 122.49f), FVector(-89.27f, -57.14f, 122.49f), FVector(-88.31f, 58.39f, 122.49f) };
+	static const FVector Pivots[4] = { FVector(80.22f, -51.59f, 176.82f), FVector(80.22f, 75.36f, 176.82f), FVector(-13.57f, -26.2f, 164.36f), FVector(-13.57f, 49.97f, 164.36f) };
 	for (int32 i = 0; i < 4 && i < RigLegs.Num(); ++i)
 	{
 		const float Ph = P + FMath::Lerp(WalkOff[i], RunOff[i], RunBlend);

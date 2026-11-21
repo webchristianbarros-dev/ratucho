@@ -114,7 +114,8 @@ bool URatMovementComponent::IsSprinting() const
 
 bool URatMovementComponent::IsClimbing() const
 {
-	return MovementMode == MOVE_Custom && CustomMovementMode == static_cast<uint8>(ERatCustomMovement::Climb);
+	return MovementMode == MOVE_Custom && (CustomMovementMode == static_cast<uint8>(ERatCustomMovement::Climb)
+		|| CustomMovementMode == static_cast<uint8>(ERatCustomMovement::Mantle));
 }
 
 float URatMovementComponent::GetMaxSpeed() const
@@ -388,6 +389,11 @@ void URatMovementComponent::PhysCustom(float DeltaTime, int32 Iterations)
 		PhysClimb(DeltaTime, Iterations);
 		return;
 	}
+	if (CustomMovementMode == static_cast<uint8>(ERatCustomMovement::Mantle))
+	{
+		PhysMantle(DeltaTime, Iterations);
+		return;
+	}
 	Super::PhysCustom(DeltaTime, Iterations);
 }
 
@@ -412,8 +418,21 @@ bool URatMovementComponent::TryOverhangMantle(const FVector& Loc, float R, float
 		{
 			continue;
 		}
-		UpdatedComponent->SetWorldLocation(Stand, false, nullptr, ETeleportType::TeleportPhysics);
-		Velocity = Facing * 120.f;
+		// Antes passava direto pelo tampo (teleporte). Agora contorna a borda: sai de baixo até ter céu livre,
+		// sobe por fora da borda e se puxa para cima do tampo.
+		FVector Out = Loc;
+		for (const float D : { 10.f, 25.f, 40.f, 60.f, 85.f, 115.f, 150.f })
+		{
+			const FVector P = Loc - Facing * D;
+			FHitResult H;
+			if (!GetWorld()->SweepSingleByChannel(H, P, FVector(P.X, P.Y, Stand.Z + 6.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(R * 0.8f), Params))
+			{
+				Out = P - Facing * 4.f;
+				break;
+			}
+		}
+		const FVector Up(Out.X, Out.Y, Stand.Z + 8.f);
+		StartMantle(Loc, Out, Up, Stand, Facing);
 		return true;
 	}
 	return false;
@@ -544,10 +563,7 @@ void URatMovementComponent::PhysClimb(float DeltaTime, int32 Iterations)
 			// Beiral (tampo de balcão/mesa que sai da parede): segurando "subir", passa por cima dele
 			if (UpInput > 0.3f && TryOverhangMantle(Loc, R, HH, Facing, Ceil.ImpactPoint.Z))
 			{
-				ClimbCooldown = 0.35f;
-				SetMovementMode(MOVE_Walking);
-				StartNewPhysics(DeltaTime, Iterations);
-				return;
+				return;   // agora no modo Mantle (caminho animado até o tampo)
 			}
 			// Beiral com parede na frente dele (frente do armário sobre o rodapé, tampo grosso): sai de baixo
 			// e continua escalando pela face de fora
@@ -592,4 +608,43 @@ void URatMovementComponent::PhysicsRotation(float DeltaTime)
 		return; // rotação definida em PhysClimb (de frente para a parede)
 	}
 	Super::PhysicsRotation(DeltaTime);
+}
+
+void URatMovementComponent::StartMantle(const FVector& From, const FVector& Out, const FVector& Up, const FVector& Stand, const FVector& Facing)
+{
+	MantlePts[0] = From; MantlePts[1] = Out; MantlePts[2] = Up; MantlePts[3] = Stand;
+	MantleFacing = Facing;
+	MantleT = 0.f;
+	const float Len = FVector::Dist(From, Out) + FVector::Dist(Out, Up) + FVector::Dist(Up, Stand);
+	MantleDur = FMath::Clamp(Len / 420.f, 0.35f, 0.9f);       // ~4 m/s de subida, entre 0,35 e 0,9 s
+	Velocity = FVector::ZeroVector;
+	SetMovementMode(MOVE_Custom, static_cast<uint8>(ERatCustomMovement::Mantle));
+}
+
+void URatMovementComponent::PhysMantle(float DeltaTime, int32 Iterations)
+{
+	if (DeltaTime < MIN_TICK_TIME)
+	{
+		return;
+	}
+	const FVector Prev = UpdatedComponent->GetComponentLocation();
+	MantleT = FMath::Min(MantleT + DeltaTime / FMath::Max(0.05f, MantleDur), 1.f);
+	// trechos com pesos pelo comprimento; suaviza o começo e o fim
+	const float L0 = FVector::Dist(MantlePts[0], MantlePts[1]), L1 = FVector::Dist(MantlePts[1], MantlePts[2]), L2 = FVector::Dist(MantlePts[2], MantlePts[3]);
+	const float Total = FMath::Max(1.f, L0 + L1 + L2);
+	const float S = FMath::InterpEaseInOut(0.f, 1.f, MantleT, 1.6f) * Total;
+	FVector P;
+	if (S <= L0) { P = FMath::Lerp(MantlePts[0], MantlePts[1], L0 > 0.f ? S / L0 : 1.f); }
+	else if (S <= L0 + L1) { P = FMath::Lerp(MantlePts[1], MantlePts[2], L1 > 0.f ? (S - L0) / L1 : 1.f); }
+	else { P = FMath::Lerp(MantlePts[2], MantlePts[3], L2 > 0.f ? (S - L0 - L1) / L2 : 1.f); }
+	// caminho já testado (sem colisão no trajeto): move sem varrer, olhando para a borda
+	UpdatedComponent->SetWorldLocationAndRotation(P, MantleFacing.ToOrientationQuat(), false, nullptr, ETeleportType::None);
+	Velocity = (P - Prev) / DeltaTime;
+	if (MantleT >= 1.f)
+	{
+		Velocity = MantleFacing * 140.f;
+		ClimbCooldown = 0.35f;
+		SetMovementMode(MOVE_Walking);
+		StartNewPhysics(0.f, Iterations);
+	}
 }
