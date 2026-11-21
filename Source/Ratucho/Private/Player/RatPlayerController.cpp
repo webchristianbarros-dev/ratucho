@@ -490,10 +490,26 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			}
 			const FBox B = Pieces[PieceIdx]->GetComponentsBoundingBox();
 			const FVector C = B.GetCenter(), E = B.GetExtent();
-			// vem do lado virado para o meio da sala, pelo eixo dominante
-			const FVector ToMid = -C;
-			FVector Side = FMath::Abs(ToMid.X) > FMath::Abs(ToMid.Y) ? FVector(FMath::Sign(ToMid.X), 0.f, 0.f) : FVector(0.f, FMath::Sign(ToMid.Y), 0.f);
-			const FVector Start = FVector(C.X, C.Y, 80.f) + Side * ((Side.X != 0.f ? E.X : E.Y) + 90.f);
+			// vem pelo lado mais livre (o que tem mais espaço fora do móvel, sem parede nem outro móvel colado)
+			FVector Side = FVector::ForwardVector;
+			float BestFree = -1.f;
+			for (const FVector& S : { FVector(1.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f), FVector(0.f, 1.f, 0.f), FVector(0.f, -1.f, 0.f) })
+			{
+				const float Ext = S.X != 0.f ? E.X : E.Y;
+				const FVector From = FVector(C.X, C.Y, 80.f) + S * (Ext + 40.f);
+				FHitResult H;
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(RatClimbTestSide), false, Rat);
+				Q.AddIgnoredActor(Pieces[PieceIdx].Get());
+				const float Free = GetWorld()->SweepSingleByChannel(H, From, From + S * 400.f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(40.f), Q) ? H.Distance : 400.f;
+				if (Free > BestFree) { BestFree = Free; Side = S; }
+			}
+			FVector Start = FVector(C.X, C.Y, 80.f) + Side * ((Side.X != 0.f ? E.X : E.Y) + 90.f);
+			if (GetNameSafe(Pieces[PieceIdx]->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh()).Contains(TEXT("DiningSet")))
+			{
+				// mesa: mira numa perna (pelo meio passaria por baixo do tampo sem encostar em nada)
+				const FVector Perp(-Side.Y, Side.X, 0.f);
+				Start += Perp * ((Side.X != 0.f ? E.Y : E.X) * 0.28f);
+			}
 			Rat->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
 			Rat->GetRatMovement()->SetMovementMode(MOVE_Falling);
 			PushDir = -Side;

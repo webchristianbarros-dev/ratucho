@@ -447,13 +447,20 @@ bool URatMovementComponent::TryOverhangMantle(const FVector& Loc, float R, float
 	{
 		In = Facing;
 	}
+	// procura num leque (para dentro e para os lados): encosto de cadeira, espaldar etc. podem estar bem na frente
+	// 1ª passada: reto para dentro, descendo do alto (tampos grossos, caixas); 2ª: leque para os lados, descendo de
+	// logo acima de onde o rato caberia (encosto de cadeira na frente bloqueava a descida do alto)
+	for (int32 Pass = 0; Pass < 6; ++Pass)
 	for (const float K : { 25.f, 45.f, 70.f, 100.f, 140.f })
 	{
-		const FVector Q = Out + In * (R + K);
+		static const float Angs[6] = { 0.f, 0.f, 35.f, -35.f, 70.f, -70.f };
+		const bool bHigh = Pass == 0;
+		const FVector Dir = In.RotateAngleAxis(Angs[Pass], FVector::UpVector);
+		const FVector Q = Out + Dir * (R + K);
 		FHitResult Top;
-		if (!GetWorld()->SweepSingleByChannel(Top, FVector(Q.X, Q.Y, CeilZ + 2.f * HH + 150.f), FVector(Q.X, Q.Y, CeilZ - 5.f), FQuat::Identity, ECC_Pawn,
+		if (!GetWorld()->SweepSingleByChannel(Top, FVector(Q.X, Q.Y, CeilZ + 2.f * HH + (bHigh ? 150.f : 30.f)), FVector(Q.X, Q.Y, CeilZ - 5.f), FQuat::Identity, ECC_Pawn,
 			FCollisionShape::MakeSphere(R * 0.5f), Params)
-			|| Top.bStartPenetrating || Top.ImpactNormal.Z < 0.7f || Top.ImpactPoint.Z < CeilZ - 2.f || Top.ImpactPoint.Z > CeilZ + 220.f)
+			|| Top.bStartPenetrating || Top.ImpactNormal.Z < 0.7f || Top.ImpactPoint.Z < CeilZ - 2.f || Top.ImpactPoint.Z > CeilZ + (bHigh ? 220.f : 150.f))
 		{
 			if (bDbg) { UE_LOG(LogTemp, Display, TEXT("[ClimbDbg]   topo k=%.0f hit=%d pen=%d nz=%.2f z=%.0f (%s)"), K, Top.bBlockingHit, Top.bStartPenetrating, Top.ImpactNormal.Z, Top.ImpactPoint.Z, *GetNameSafe(Top.GetActor())); }
 			continue;
@@ -473,7 +480,7 @@ bool URatMovementComponent::TryOverhangMantle(const FVector& Loc, float R, float
 		}
 		if (bDbg) { UE_LOG(LogTemp, Display, TEXT("[ClimbDbg] beiral z=%.0f: sai em %s, sobe para z=%.0f"), CeilZ, *Out.ToCompactString(), Stand.Z); }
 		const FVector Up(Out.X, Out.Y, Stand.Z + 8.f);
-		StartMantle(Loc, Out, Up, Stand, In);
+		StartMantle(Loc, Out, Up, Stand, Dir);
 		return true;
 	}
 	if (bDbg) { UE_LOG(LogTemp, Display, TEXT("[ClimbDbg] beiral z=%.0f: saída achada mas sem topo"), CeilZ); }
