@@ -10,6 +10,7 @@ import_textures, tex, make_mi, log, import_fbx, setup_static, SA, EAL = (_g[k] f
 
 DST = "/Game/Ratucho/Assets/Kitchen"
 TEXD = DST + "/Textures"
+SOLID = {"Fridge", "Stove", "SinkCounter", "Island", "Cart", "Microwave", "Hood", "WallCabinet", "WallShelf", "PanRail", "PetBowl", "PlantPot"}
 
 
 def main():
@@ -35,6 +36,12 @@ def main():
             mats.append(make_mi("MI_K_" + tag, pbr, {"BaseColor": tex(TEXD + "/T_K_%s_D" % tag), "Normal": tex(TEXD + "/T_K_%s_N" % tag),
                                                     "RM": tex(TEXD + "/T_K_%s_RM" % tag)}))
         setup_static(m, mats)
+        if name[5:] in SOLID:
+            # colisão = colunas de caixas (UCX) feitas no Blender: sem vãos nem beirais, faces retas para escalar
+            bs = m.get_editor_property("body_setup")
+            if bs:
+                bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
+            EAL.save_loaded_asset(m, only_if_is_dirty=False)
         n += 1
     log("RATAZANA_KITCHEN_DONE %d" % n)
 

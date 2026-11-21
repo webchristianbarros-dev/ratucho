@@ -1,4 +1,5 @@
 #include "Characters/RatMovementComponent.h"
+#include "Engine/OverlapResult.h"
 
 #include "Components/CapsuleComponent.h"
 #include "EngineUtils.h"
@@ -399,45 +400,85 @@ void URatMovementComponent::PhysCustom(float DeltaTime, int32 Iterations)
 
 bool URatMovementComponent::TryOverhangMantle(const FVector& Loc, float R, float HH, const FVector& Facing, float CeilZ)
 {
-	// procura o topo do beiral um pouco à frente (sobre o tampo) e coloca o rato em pé lá, se couber
+	// Embaixo de um tampo/assento (mesa, banquinho, balcão): acha em volta o ponto mais perto com céu livre (a borda),
+	// sai por ali, sobe por fora da borda e se puxa para cima do tampo, voltando na direção de onde veio.
+	// (Antes procurava o topo só "para a frente" do rato e, nas pernas inclinadas, não achava; e teleportava.)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RatOverhang), false, CharacterOwner);
 	const FCollisionShape Cap = FCollisionShape::MakeCapsule(R, HH);
-	for (const float Ahead : { 20.f, 45.f, 75.f, 110.f })
+	const FCollisionShape Ball = FCollisionShape::MakeSphere(R * 0.8f);
+	static const bool bDbg = FParse::Param(FCommandLine::Get(), TEXT("RatClimbDebug"));
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Facing).GetSafeNormal();
+	const float SkyZ = CeilZ + 2.f * HH + 70.f;
+	// 1) saída: começa pelas direções para trás (a borda costuma estar atrás do rato agarrado na perna)
+	const FVector Dirs[8] = { -Facing, (-Facing + Right).GetSafeNormal(), (-Facing - Right).GetSafeNormal(), Right, -Right,
+		(Facing + Right).GetSafeNormal(), (Facing - Right).GetSafeNormal(), Facing };
+	FVector Out = FVector::ZeroVector;
+	bool bOut = false;
+	for (const float D : { 15.f, 30.f, 50.f, 75.f, 100.f, 130.f, 165.f })
 	{
-		const FVector Col = Loc + Facing * (R + Ahead);
-		const FVector Start(Col.X, Col.Y, CeilZ + 2.f * HH + 140.f);
-		const FVector End(Col.X, Col.Y, CeilZ - 5.f);
+		for (const FVector& Dir : Dirs)
+		{
+			const FVector P = Loc + Dir * D;
+			FHitResult H;
+			if (GetWorld()->SweepSingleByChannel(H, Loc, P, FQuat::Identity, ECC_Pawn, Ball, Params))
+			{
+				continue;                                     // algo no caminho para fora
+			}
+			if (GetWorld()->SweepSingleByChannel(H, P, FVector(P.X, P.Y, SkyZ), FQuat::Identity, ECC_Pawn, Ball, Params))
+			{
+				continue;                                     // ainda tem tampo em cima
+			}
+			Out = P + Dir * 4.f; bOut = true;
+			break;
+		}
+		if (bOut)
+		{
+			break;
+		}
+	}
+	if (!bOut)
+	{
+		if (bDbg) { UE_LOG(LogTemp, Display, TEXT("[ClimbDbg] beiral z=%.0f: sem saída em volta"), CeilZ); }
+		return false;
+	}
+	// 2) topo: da saída, volta na direção do rato procurando a superfície do tampo
+	FVector In = Loc - Out; In.Z = 0.f;
+	if (!In.Normalize())
+	{
+		In = Facing;
+	}
+	for (const float K : { 25.f, 45.f, 70.f, 100.f, 140.f })
+	{
+		const FVector Q = Out + In * (R + K);
 		FHitResult Top;
-		if (!GetWorld()->SweepSingleByChannel(Top, Start, End, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(R * 0.5f), Params)
+		if (!GetWorld()->SweepSingleByChannel(Top, FVector(Q.X, Q.Y, CeilZ + 2.f * HH + 150.f), FVector(Q.X, Q.Y, CeilZ - 5.f), FQuat::Identity, ECC_Pawn,
+			FCollisionShape::MakeSphere(R * 0.5f), Params)
 			|| Top.bStartPenetrating || Top.ImpactNormal.Z < 0.7f || Top.ImpactPoint.Z < CeilZ - 2.f || Top.ImpactPoint.Z > CeilZ + 220.f)
 		{
+			if (bDbg) { UE_LOG(LogTemp, Display, TEXT("[ClimbDbg]   topo k=%.0f hit=%d pen=%d nz=%.2f z=%.0f (%s)"), K, Top.bBlockingHit, Top.bStartPenetrating, Top.ImpactNormal.Z, Top.ImpactPoint.Z, *GetNameSafe(Top.GetActor())); }
 			continue;
 		}
-		const FVector Stand = Top.ImpactPoint + FVector(0.f, 0.f, HH + 3.f);
-		if (GetWorld()->OverlapBlockingTestByChannel(Stand, FQuat::Identity, ECC_Pawn, Cap, Params))
+		// um pouco acima (assento abaulado / tampo com borda) e cápsula um pouco mais fina no teste de espaço
+		const FVector Stand = Top.ImpactPoint + FVector(0.f, 0.f, HH + 12.f);
+		if (GetWorld()->OverlapBlockingTestByChannel(Stand, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(R * 0.8f, HH), Params))
 		{
-			continue;
-		}
-		// Antes passava direto pelo tampo (teleporte). Agora contorna a borda: sai de baixo até ter céu livre,
-		// sobe por fora da borda e se puxa para cima do tampo.
-		FVector Out = Loc;
-		for (const float D : { 10.f, 25.f, 40.f, 60.f, 85.f, 115.f, 150.f })
-		{
-			const FVector P = Loc - Facing * D;
-			FHitResult H;
-			if (!GetWorld()->SweepSingleByChannel(H, P, FVector(P.X, P.Y, Stand.Z + 6.f), FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(R * 0.8f), Params))
+			if (bDbg)
 			{
-				Out = P - Facing * 4.f;
-				break;
+				TArray<FOverlapResult> Ov;
+				GetWorld()->OverlapMultiByChannel(Ov, Stand, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(R * 0.8f, HH), Params);
+				UE_LOG(LogTemp, Display, TEXT("[ClimbDbg]   topo k=%.0f sem espaço (z=%.0f, bate em %s/%s)"), K, Stand.Z,
+					Ov.Num() ? *GetNameSafe(Ov[0].GetActor()) : TEXT("?"), Ov.Num() ? *GetNameSafe(Ov[0].GetComponent()) : TEXT("?"));
 			}
+			continue;
 		}
+		if (bDbg) { UE_LOG(LogTemp, Display, TEXT("[ClimbDbg] beiral z=%.0f: sai em %s, sobe para z=%.0f"), CeilZ, *Out.ToCompactString(), Stand.Z); }
 		const FVector Up(Out.X, Out.Y, Stand.Z + 8.f);
-		StartMantle(Loc, Out, Up, Stand, Facing);
+		StartMantle(Loc, Out, Up, Stand, In);
 		return true;
 	}
+	if (bDbg) { UE_LOG(LogTemp, Display, TEXT("[ClimbDbg] beiral z=%.0f: saída achada mas sem topo"), CeilZ); }
 	return false;
 }
-
 bool URatMovementComponent::TryStepOutUnderLip(const FVector& Loc, float R, float HH, const FVector& Facing)
 {
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RatLip), false, CharacterOwner);
