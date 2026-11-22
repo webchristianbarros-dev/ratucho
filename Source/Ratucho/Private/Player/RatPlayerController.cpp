@@ -498,6 +498,12 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		static FVector PushDir = FVector::ForwardVector;
 		if (PieceIdx < 0)
 		{
+			// só começa com a rodada valendo (o início da rodada reposiciona os ratos e estragaria a 1ª medida)
+			const ARatuchoGameState* CGS = GetWorld()->GetGameState<ARatuchoGameState>();
+			if (!CGS || CGS->Phase != ERatMatchPhase::InProgress)
+			{
+				return;
+			}
 			Pieces.Reset();
 			static const TCHAR* Wanted[] = { TEXT("Fridge"), TEXT("Stove"), TEXT("SinkCounter"), TEXT("LowShelf"), TEXT("Island"), TEXT("DiningSet"),
 				TEXT("BarrelCrate"), TEXT("Crate"), TEXT("Cart"), TEXT("TrashCan"), TEXT("Stool") };
@@ -540,11 +546,27 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			{
 				const float Ext = S.X != 0.f ? E.X : E.Y;
 				const FVector From = FVector(C.X, C.Y, 80.f) + S * (Ext + 40.f);
+				if (FMath::Abs(From.X) > 2480.f || FMath::Abs(From.Y) > 1690.f)
+				{
+					continue;   // atrás da face da parede (vão entre o painel e a parede de fora): não é lado de verdade
+				}
 				FHitResult H;
 				FCollisionQueryParams Q(SCENE_QUERY_STAT(RatClimbTestSide), false, Rat);
 				Q.AddIgnoredActor(Pieces[PieceIdx].Get());
+				const FVector StartTry = FVector(C.X, C.Y, 80.f) + S * (Ext + 90.f);
+				// o ponto de partida já encosta em outro móvel/parede (lado colado no vizinho): volumes de túnel não contam
+				TArray<FOverlapResult> Ov;
+				GetWorld()->OverlapMultiByChannel(Ov, StartTry, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(60.f), Q);
+				if (Ov.ContainsByPredicate([](const FOverlapResult& O) { return O.GetActor() && O.GetActor()->IsA<AStaticMeshActor>(); }))
+				{
+					continue;
+				}
 				const float Free = GetWorld()->SweepSingleByChannel(H, From, From + S * 400.f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(40.f), Q) ? H.Distance : 400.f;
 				if (Free > BestFree) { BestFree = Free; Side = S; }
+			}
+			if (GetNameSafe(Pieces[PieceIdx]->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh()).Contains(TEXT("LowShelf")))
+			{
+				Side = FVector(1.f, 0.f, 0.f);   // estante: a frente é aberta (nichos); escala pela lateral maciça, como os bots
 			}
 			FVector Start = FVector(C.X, C.Y, 80.f) + Side * ((Side.X != 0.f ? E.X : E.Y) + 90.f);
 			if (GetNameSafe(Pieces[PieceIdx]->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh()).Contains(TEXT("DiningSet")))
@@ -555,6 +577,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			}
 			Rat->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
 			Rat->GetRatMovement()->SetMovementMode(MOVE_Falling);
+			UE_LOG(LogRatucho, Display, TEXT("[ClimbTest] -> %s lado %s início %s"), *GetNameSafe(Pieces[PieceIdx].Get()), *Side.ToCompactString(), *Rat->GetActorLocation().ToCompactString());
 			PushDir = -Side;
 			SetControlRotation(FRotator(-10.f, PushDir.Rotation().Yaw + 35.f, 0.f));
 			PieceTime = 0.f; BaseZ = Start.Z; MaxZ = Start.Z; bEverClimbed = false;
@@ -668,6 +691,33 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			SetControlRotation((Cat->GetActorLocation() - Rat->GetActorLocation()).Rotation());
 			break;
 		}
+		return;
+	}
+	if (AutoMoveMode == 17)
+	{
+		// Vistoria do mapa: câmera parada em cada canto da cozinha por 3 s (rato escondido, sem braço de câmera).
+		static const FVector Views[][2] = {
+			{ FVector(1300, 400, 1000), FVector(2150, 850, 650) },     // pia + torradeira (de cima)
+			{ FVector(-1500, 200, 900), FVector(-2400, 1400, 400) },   // canto sudeste: porta vermelha, janela, vaso
+			{ FVector(200, -300, 1100), FVector(900, -650, 900) },     // liquidificador na ilha
+			{ FVector(-1000, -800, 1000), FVector(-1600, -1550, 750) },// estante: micro-ondas
+			{ FVector(1300, -600, 1000), FVector(2200, -1100, 500) },  // geladeira + fogão + coifa
+			{ FVector(-600, 300, 1000), FVector(-1250, 1150, 560) },   // mesa de jantar
+			{ FVector(1150, 750, 120), FVector(2150, 850, 650) },      // pia (do chão)
+			{ FVector(400, 700, 120), FVector(900, 1700, 400) },       // parede leste: vaso, prateleira
+			{ FVector(-1200, -500, 120), FVector(-2400, -700, 250) },  // parede sul: lixeira, barril
+			{ FVector(-800, -500, 120), FVector(-1300, -1650, 650) },  // parede oeste: estante, micro-ondas, trilho
+			{ FVector(1400, 900, 120), FVector(2300, 1600, 200) },     // vaso do canto nordeste
+		};
+		const int32 N = UE_ARRAY_COUNT(Views);
+		const int32 Idx = FMath::FloorToInt(AutoMoveTime / 3.f) % N;
+		if (HasAuthority())
+		{
+			Rat->SetActorLocation(Views[Idx][0], false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		Rat->SetActorHiddenInGame(true);
+		if (Rat->CameraBoom) { Rat->CameraBoom->TargetArmLength = 0.f; Rat->CameraBoom->bDoCollisionTest = false; Rat->CameraBoom->SocketOffset = FVector::ZeroVector; }
+		SetControlRotation((Views[Idx][1] - Views[Idx][0]).Rotation());
 		return;
 	}
 	if (AutoMoveMode == 13)
