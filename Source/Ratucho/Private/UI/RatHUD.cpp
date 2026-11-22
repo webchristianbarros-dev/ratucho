@@ -444,56 +444,60 @@ void ARatHUD::DrawHUD()
 	DrawStatusCard(Me);
 	DrawWeapons(Me);
 	DrawMinimap(GS, Me);
+	// coluna direita, de cima para baixo: objetivo → morte/medalha → feed (o centro fica livre para jogar)
+	RightColY = 104.f * S();
 	DrawObjectiveAndTip(GS, Me);
+	DrawDeathOverlay(GS, Me);
+	DrawKillBanner(GS);
 	DrawFeed(GS);
 	DrawHints(GS, Me);
-	DrawKillBanner(GS);
-	DrawDeathOverlay(GS, Me);
+}
+
+void ARatHUD::SideCard(const FString& Title, const FLinearColor& TitleCl, float TitleScale, const FString& Sub, float Alpha, float Slide, float BarFrac)
+{
+	const float W = 300.f * S();
+	const float X = Canvas->ClipX - W - 12.f * S() + Slide * 60.f * S();
+	const FVector2D TS = Measure(Title, TitleScale);
+	const float SubH = Sub.IsEmpty() ? 0.f : Measure(Sub, 0.55f).Y + 2.f * S();
+	const float BarH = BarFrac >= 0.f ? 10.f * S() : 0.f;
+	const float H = TS.Y + SubH + BarH + 14.f * S();
+	const float Y = RightColY;
+	RoundPanel(X, Y, W, H, 10.f * S(), FLinearColor(0.07f, 0.03f, 0.02f, 0.72f * Alpha));
+	Panel(X, Y + 6.f * S(), 4.f * S(), H - 12.f * S(), FLinearColor(TitleCl.R, TitleCl.G, TitleCl.B, Alpha));
+	const float TX = X + 16.f * S();
+	float TY = Y + 7.f * S();
+	Text(Title, TX, TY, FLinearColor(TitleCl.R, TitleCl.G, TitleCl.B, Alpha), TitleScale);
+	TY += TS.Y;
+	if (!Sub.IsEmpty())
+	{
+		Text(Sub, TX, TY, FLinearColor(1.f, 0.92f, 0.82f, 0.85f * Alpha), 0.55f);
+		TY += SubH;
+	}
+	if (BarFrac >= 0.f)
+	{
+		Bar(TX, TY + 3.f * S(), W - 32.f * S(), 4.f * S(), FMath::Clamp(BarFrac, 0.f, 1.f), FLinearColor(HudColors::Cheese.R, HudColors::Cheese.G, HudColors::Cheese.B, Alpha));
+	}
+	RightColY = Y + H + 8.f * S();
 }
 
 void ARatHUD::DrawKillBanner(const ARatuchoGameState* GS)
 {
+	// a eliminação em si já aparece no feed ("Você eliminou Fulano · Rifle"); o cartão só existe para a medalha
+	if (GS->BannerMedal.IsEmpty())
+	{
+		return;
+	}
 	const float Age = static_cast<float>(GetWorld()->GetTimeSeconds() - GS->BannerTime);
-	const float Dur = GS->BannerMedal.IsEmpty() ? 1.8f : 2.6f;
+	const float Dur = 2.6f;
 	if (Age < 0.f || Age > Dur)
 	{
 		return;
 	}
-	// entra "estourando" (escala 1.5 -> 1 com um quique) e some no fim
+	// desliza da borda direita e some no fim
 	const float In = FMath::Clamp(Age / 0.18f, 0.f, 1.f);
-	const float Pop = 1.f + 0.5f * (1.f - In) * (1.f - In) + 0.06f * FMath::Sin(In * PI);
-	const float Alpha = FMath::Clamp((Dur - Age) / 0.4f, 0.f, 1.f) * FMath::Clamp(Age / 0.06f, 0.f, 1.f);
-	const float CX = Canvas->ClipX * 0.5f;
-	// morto (o ketchup ainda voando elimina alguém): desce a faixa para não cobrir o "Fulano eliminou você"
-	const ARatCharacter* MeRat = PlayerOwner ? Cast<ARatCharacter>(PlayerOwner->GetPawn()) : nullptr;
-	float Y = Canvas->ClipY * ((MeRat && MeRat->IsDead()) ? 0.5f : 0.29f);
-	if (!GS->BannerMedal.IsEmpty())
-	{
-		const float MS = 1.45f * Pop;
-		const FVector2D TS = Measure(GS->BannerMedal, MS);
-		Pill(CX - TS.X * 0.5f - 30.f * S(), Y - TS.Y * 0.5f - 8.f * S(), TS.X + 60.f * S(), TS.Y + 16.f * S(),
-			FLinearColor(0.35f, 0.12f, 0.02f, 0.78f * Alpha), FLinearColor(1.f, 0.8f, 0.2f, 0.8f * Alpha));
-		// brilho que passa pela faixa
-		const float Sweep = FMath::Fmod(Age * 1.6f, 1.6f) - 0.3f;
-		if (Sweep > 0.f && Sweep < 1.f)
-		{
-			Panel(CX - TS.X * 0.5f - 30.f * S() + (TS.X + 60.f * S()) * Sweep, Y - TS.Y * 0.5f - 8.f * S(), 14.f * S(), TS.Y + 16.f * S(), FLinearColor(1.f, 0.95f, 0.7f, 0.25f * Alpha));
-		}
-		Text(GS->BannerMedal, CX + 2.f * S(), Y + 2.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.6f * Alpha), MS, true, true);
-		Text(GS->BannerMedal, CX, Y, FLinearColor(1.f, 0.82f, 0.18f, Alpha), MS, true, true);
-		Y += TS.Y * 0.5f + 34.f * S();
-	}
-	const FString Line = GS->BannerCount > 1 ? FString::Printf(TEXT("ELIMINOU  %s   x%d"), *GS->BannerVictim.ToUpper(), GS->BannerCount)
-		: FString::Printf(TEXT("ELIMINOU  %s"), *GS->BannerVictim.ToUpper());
-	const float LS = 0.95f * (GS->BannerMedal.IsEmpty() ? Pop : 1.f);
-	const FVector2D LT = Measure(Line, LS);
-	Pill(CX - LT.X * 0.5f - 22.f * S(), Y - LT.Y * 0.5f - 6.f * S(), LT.X + 44.f * S(), LT.Y + 12.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.55f * Alpha),
-		FLinearColor(1.f, 0.35f, 0.3f, 0.6f * Alpha));
-	Text(Line, CX, Y, FLinearColor(1.f, 0.42f, 0.36f, Alpha), LS, true, true);
-	if (GS->bBannerHead && !GS->BannerMedal.StartsWith(TEXT("NA CABE")))
-	{
-		Text(TEXT("NA CABEÇA!"), CX, Y + LT.Y * 0.5f + 18.f * S(), FLinearColor(1.f, 0.9f, 0.3f, Alpha), 0.7f, true, true);
-	}
+	const float Alpha = FMath::Clamp((Dur - Age) / 0.4f, 0.f, 1.f) * In;
+	const FString Sub = GS->BannerCount > 1 ? FString::Printf(TEXT("%s  x%d"), *GS->BannerVictim, GS->BannerCount) : GS->BannerVictim;
+	SideCard(GS->BannerMedal, FLinearColor(1.f, 0.82f, 0.18f), 0.8f, Sub, Alpha, FMath::Square(1.f - In));
 }
 
 void ARatHUD::PlayPhaseSounds(const ARatuchoGameState* GS)
@@ -1373,7 +1377,7 @@ void ARatHUD::DrawFeed(const ARatuchoGameState* GS)
 {
 	const double Now = GetWorld()->GetTimeSeconds();
 	const TArray<FRatFeedEntry>& Feed = GS->GetFeed();
-	float Y = (ObjectiveTex ? 290.f : 100.f) * S(); // abaixo das placas de objetivo e dica
+	float Y = RightColY + 3.f * S(); // abaixo do objetivo e dos cartões de morte/medalha
 	const float X = Canvas->ClipX - 22.f * S();
 	int32 Shown = 0;
 	for (int32 i = Feed.Num() - 1; i >= 0 && Shown < 4; --i)
@@ -1446,7 +1450,7 @@ FString ARatHUD::NearestLandmark(const FVector& P)
 
 void ARatHUD::DrawObjectiveAndTip(const ARatuchoGameState* GS, ARatCharacter* Me)
 {
-	if (!ObjectiveTex || !TipTex)
+	if (!ObjectiveTex)
 	{
 		return;
 	}
@@ -1505,52 +1509,8 @@ void ARatHUD::DrawObjectiveAndTip(const ARatuchoGameState* GS, ARatCharacter* Me
 		return H;
 	};
 
-	float Y = 104.f * S();
-	Y += Plate(ObjectiveTex, Y, 262.f / 1024.f, 0.25f, TEXT("OBJETIVO"), TEXT("Termine a partida com o queijo para vencer"), TextCl) + 4.f * S();
-
-	// Dica: onde o queijo está (ou quem está com ele)
-	FString Tip;
-	FLinearColor TipCl = TextCl;
-	const ACheese* Cheese = GS->Cheese;
-	const ARatCharacter* Carrier = Cheese ? Cheese->GetCarrier() : nullptr;
-	const ARatCat* HuntingMe = nullptr;
-	for (const ARatCat* Cat : TActorRange<ARatCat>(GetWorld()))
-	{
-		if (Me && Cat->IsHunting() && Cat->GetPrey() == Me)
-		{
-			HuntingMe = Cat;
-		}
-	}
-	if (HuntingMe)
-	{
-		Tip = TEXT("O gato está atrás de você! Suba nos móveis!");
-		TipCl = FLinearColor(1.f, 0.45f, 0.35f);
-	}
-	else if (GS->Phase == ERatMatchPhase::Warmup)
-	{
-		Tip = TEXT("O queijo vai aparecer na cozinha. Fique pronto!");
-	}
-	else if (!Cheese)
-	{
-		Tip = TEXT("Procure o brilho dourado do queijo pela cozinha.");
-	}
-	else if (Carrier && Carrier == Me)
-	{
-		Tip = TEXT("Fuja e se esconda: todos querem o seu queijo!");
-		TipCl = HudColors::Local;
-	}
-	else
-	{
-		const FString Near = NearestLandmark(Carrier ? Carrier->GetActorLocation() : Cheese->GetActorLocation());
-		const FString Where = Near.IsEmpty() ? FString(TEXT("na cozinha")) : FString::Printf(TEXT("perto %s"), *Near);
-		Tip = Carrier ? FString::Printf(TEXT("%s está com o queijo %s!"), *Carrier->GetDisplayName(), *Where)
-		              : FString::Printf(TEXT("O queijo está livre %s. Corra!"), *Where);
-		if (Carrier)
-		{
-			TipCl = FLinearColor(1.f, 0.62f, 0.55f);
-		}
-	}
-	Plate(TipTex, Y, 227.f / 1024.f, 0.2f, FString(), Tip, TipCl);
+	// a placa de dica saiu (poluía a tela); o queijo já aparece no minimapa e no marcador
+	RightColY += Plate(ObjectiveTex, RightColY, 262.f / 1024.f, 0.25f, TEXT("OBJETIVO"), TEXT("Termine a partida com o queijo para vencer"), TextCl) + 8.f * S();
 }
 
 void ARatHUD::DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me)
@@ -1605,29 +1565,14 @@ void ARatHUD::DrawDeathOverlay(const ARatuchoGameState* GS, ARatCharacter* Me)
 		return;
 	}
 	const float Since = static_cast<float>(GetWorld()->GetTimeSeconds() - GS->LocalDeathTime);
-	// tela avermelha de leve e escurece nas bordas; o nome do assassino entra com um "soco"
-	Panel(0.f, 0.f, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.3f, 0.f, 0.f, 0.22f * FMath::Clamp(Since / 0.3f, 0.f, 1.f)));
-	const float Pop = 1.f + 0.4f * FMath::Square(1.f - FMath::Clamp(Since / 0.2f, 0.f, 1.f));
-	const FString Who = GS->LocalKilledBy.IsEmpty() ? TEXT("Você foi eliminado!") : FString::Printf(TEXT("%s eliminou você!"), *GS->LocalKilledBy);
-	Text(Who, Canvas->ClipX * 0.5f + 2.f * S(), Canvas->ClipY * 0.2f + 2.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.6f), 1.7f * Pop, true, true);
-	Text(Who, Canvas->ClipX * 0.5f, Canvas->ClipY * 0.2f, FLinearColor(1.f, 0.5f, 0.45f), 1.7f * Pop, true, true);
-	float Y = Canvas->ClipY * 0.2f + 46.f * S();
-	if (!GS->LocalKilledWith.IsEmpty())
-	{
-		Text(GS->LocalKilledWith, Canvas->ClipX * 0.5f, Y, FLinearColor(1.f, 0.85f, 0.6f), 0.85f, true, true);
-		Y += 30.f * S();
-	}
-	// vida que sobrou para quem te pegou (a câmera está virada para ele)
-	if (const APlayerState* KPS = GS->LocalKillerPS.Get())
-	{
-		if (const ARatCharacter* KR = Cast<ARatCharacter>(KPS->GetPawn()); KR && !KR->IsDead())
-		{
-			Text(FString::Printf(TEXT("Ficou com %d de vida"), FMath::CeilToInt(KR->GetHealth())), Canvas->ClipX * 0.5f, Y, HudColors::White, 0.7f, true, true);
-		}
-	}
+	// centro limpo (o killcam mostra quem foi); só um véu vermelho leve e um cartão na coluna direita.
+	// arma e "na cabeça" já estão no feed logo abaixo.
+	const float In = FMath::Clamp(Since / 0.25f, 0.f, 1.f);
+	Panel(0.f, 0.f, Canvas->ClipX, Canvas->ClipY, FLinearColor(0.3f, 0.f, 0.f, 0.1f * In));
+	const FString Who = GS->LocalKilledBy.IsEmpty() ? TEXT("Você foi eliminado") : FString::Printf(TEXT("Eliminado por %s"), *GS->LocalKilledBy);
 	const float Left = FMath::Max(0.f, GS->RespawnDelay - Since);
-	Text(FString::Printf(TEXT("Reaparecendo em %.1f s"), Left), Canvas->ClipX * 0.5f, Canvas->ClipY * 0.72f, HudColors::White, 1.0f, true, true);
-	Bar(Canvas->ClipX * 0.5f - 160.f * S(), Canvas->ClipY * 0.72f + 22.f * S(), 320.f * S(), 6.f * S(), 1.f - Left / FMath::Max(0.1f, GS->RespawnDelay), HudColors::Cheese);
+	SideCard(Who, FLinearColor(1.f, 0.45f, 0.4f), 0.7f, FString::Printf(TEXT("Volta em %.1f s"), Left), In, FMath::Square(1.f - In),
+		1.f - Left / FMath::Max(0.1f, GS->RespawnDelay));
 }
 
 void ARatHUD::DrawScoreboard(const ARatuchoGameState* GS, const FString& Title, float TopY)

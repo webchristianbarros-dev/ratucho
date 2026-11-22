@@ -43,11 +43,13 @@ private:
 	void DrawFeed(const ARatuchoGameState* GS);
 	void DrawScoreboard(const ARatuchoGameState* GS, const FString& Title, float TopY);
 	void DrawDeathOverlay(const ARatuchoGameState* GS, ARatCharacter* Me);
-	/** Faixa central "ELIMINOU Fulano" + medalha (dupla, sequência, vingança...). */
+	/** Cartão de medalha (dupla, sequência, vingança...) na coluna direita, só quando há medalha. */
 	void DrawKillBanner(const ARatuchoGameState* GS);
+	/** Cartão compacto da coluna direita: faixa de destaque à esquerda, texto alinhado. Avança RightColY. */
+	void SideCard(const FString& Title, const FLinearColor& TitleCl, float TitleScale, const FString& Sub, float Alpha, float Slide, float BarFrac = -1.f);
 	void DrawEndScreen(const ARatuchoGameState* GS);
 	void DrawHints(const ARatuchoGameState* GS, ARatCharacter* Me);
-	/** Placas do placar: objetivo da partida e dica de onde o queijo está. */
+	/** Placa do objetivo da partida (coluna direita). */
 	void DrawObjectiveAndTip(const ARatuchoGameState* GS, ARatCharacter* Me);
 	/** "da geladeira", "do fogão"... o móvel da cozinha mais perto do ponto (vazio se nenhum). */
 	FString NearestLandmark(const FVector& P);
@@ -104,6 +106,8 @@ private:
 	bool bLandmarksInit = false;
 
 	float UIScale = 1.f;
+	/** Próximo Y livre da coluna direita (objetivo → cartões de morte/medalha → feed). */
+	float RightColY = 0.f;
 	ERatMatchPhase LastPhase = ERatMatchPhase::Warmup;
 	int32 LastCountdown = -1;
 	bool bPhaseInit = false;
