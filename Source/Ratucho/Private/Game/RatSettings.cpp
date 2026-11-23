@@ -4,6 +4,13 @@
 #include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <mmdeviceapi.h>
+#include <audiopolicy.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "RatSettings"
 
 namespace
@@ -137,12 +144,94 @@ void RatSettings::Save()
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
+#if PLATFORM_WINDOWS
+namespace
+{
+	/**
+	 * O Windows guarda "mudo" por aplicativo no mixer de volume; se o jogo ficou mudo numa sessão anterior ele já
+	 * abre sem som nenhum (foi o "o jogo não tem som"). Na primeira vez que a sessão de áudio deste processo existe,
+	 * tira o mudo. Só uma vez por execução: se o jogador silenciar durante o jogo, fica como ele deixou.
+	 */
+	void UnmuteOwnAudioSessionOnce()
+	{
+		static bool bDone = false;
+		if (bDone)
+		{
+			return;
+		}
+		IMMDeviceEnumerator* Enum = nullptr;
+		if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&Enum))) || !Enum)
+		{
+			return;
+		}
+		const DWORD Me = GetCurrentProcessId();
+		IMMDeviceCollection* Devices = nullptr;
+		if (SUCCEEDED(Enum->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &Devices)) && Devices)
+		{
+			UINT NumDevices = 0;
+			Devices->GetCount(&NumDevices);
+			for (UINT d = 0; d < NumDevices; ++d)
+			{
+				IMMDevice* Device = nullptr;
+				IAudioSessionManager2* Manager = nullptr;
+				IAudioSessionEnumerator* Sessions = nullptr;
+				if (SUCCEEDED(Devices->Item(d, &Device)) && Device &&
+					SUCCEEDED(Device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&Manager))) && Manager &&
+					SUCCEEDED(Manager->GetSessionEnumerator(&Sessions)) && Sessions)
+				{
+					int NumSessions = 0;
+					Sessions->GetCount(&NumSessions);
+					for (int s = 0; s < NumSessions; ++s)
+					{
+						IAudioSessionControl* Control = nullptr;
+						IAudioSessionControl2* Control2 = nullptr;
+						ISimpleAudioVolume* Volume = nullptr;
+						DWORD Pid = 0;
+						if (SUCCEEDED(Sessions->GetSession(s, &Control)) && Control &&
+							SUCCEEDED(Control->QueryInterface(__uuidof(IAudioSessionControl2), reinterpret_cast<void**>(&Control2))) && Control2 &&
+							SUCCEEDED(Control2->GetProcessId(&Pid)) && Pid == Me &&
+							SUCCEEDED(Control->QueryInterface(__uuidof(ISimpleAudioVolume), reinterpret_cast<void**>(&Volume))) && Volume)
+						{
+							bDone = true;
+							BOOL bMuted = 0;
+							float Level = 1.f;
+							Volume->GetMute(&bMuted);
+							Volume->GetMasterVolume(&Level);
+							if (bMuted)
+							{
+								Volume->SetMute(0, nullptr);
+							}
+							if (Level < 0.05f)
+							{
+								Volume->SetMasterVolume(1.f, nullptr);   // volume zerado no mixer também conta como "sem som"
+							}
+							UE_LOG(LogTemp, Display, TEXT("[Audio] sessão do Windows: estava mudo=%d volume=%.2f -> liberada"), bMuted ? 1 : 0, Level);
+						}
+						if (Volume) { Volume->Release(); }
+						if (Control2) { Control2->Release(); }
+						if (Control) { Control->Release(); }
+					}
+				}
+				if (Sessions) { Sessions->Release(); }
+				if (Manager) { Manager->Release(); }
+				if (Device) { Device->Release(); }
+			}
+			Devices->Release();
+		}
+		Enum->Release();
+	}
+}
+#endif
+
 void RatSettings::ApplyAudio(UWorld* World)
 {
 	if (!World)
 	{
 		return;
 	}
+#if PLATFORM_WINDOWS
+	UnmuteOwnAudioSessionOnce();
+#endif
 	if (FAudioDeviceHandle Device = World->GetAudioDevice())
 	{
 		Device->SetTransientPrimaryVolume(Get().MasterVolume);

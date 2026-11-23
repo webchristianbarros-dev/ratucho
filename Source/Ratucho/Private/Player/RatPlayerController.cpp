@@ -30,6 +30,8 @@
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
 #include "Kismet/GameplayStatics.h"
+#include "AudioDevice.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "RatuchoLog.h"
 #include "TimerManager.h"
@@ -393,6 +395,30 @@ void ARatPlayerController::PlayerTick(float DeltaTime)
 	TickAutoMove(DeltaTime);
 }
 
+void ARatPlayerController::RatSoundTest()
+{
+	// toca um som gravado e um sintetizado e registra o estado do áudio (por que o exe estaria mudo?)
+	RatSfx::PlayCue(this, ERatSfx::FirePistol);
+	RatSfx::PlayCue(this, ERatSfx::Medal);
+	for (const float Delay : { 0.15f, 1.f, 3.f })
+	{
+		FTimerHandle H;
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, Delay]()
+		{
+			FAudioDeviceHandle Dev = GetWorld()->GetAudioDevice();
+			FAudioDevice* D = Dev.GetAudioDevice();
+			if (Delay < 0.5f && GEngine)
+			{
+				GEngine->Exec(GetWorld(), TEXT("au.DumpActiveSounds"));   // a lista é montada na thread de áudio
+			}
+			UE_LOG(LogRatucho, Display, TEXT("[SoundTest] +%.2fs device=%d foco=%d volApp=%.2f volFundo=%.2f useSound=%d volume=%.2f"),
+				Delay, D ? (int32)D->DeviceID : -1, (int32)FApp::HasFocus(),
+				FApp::GetVolumeMultiplier(), FApp::GetUnfocusedVolumeMultiplier(), GEngine ? (int32)GEngine->UseSound() : -1,
+				RatSettings::Get().MasterVolume);
+		}), Delay, false);
+	}
+}
+
 void ARatPlayerController::RatTestKill(int32 Mode)
 {
 	// 9 = sequência para captura: elimina 2 seguidos (dupla) e depois é eliminado (killcam), começando em 9 s
@@ -528,8 +554,11 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		{
 			if (PieceTime < 900.f && Pieces.IsValidIndex(PieceIdx - 1) && Pieces[PieceIdx - 1].IsValid())
 			{
-				UE_LOG(LogRatucho, Display, TEXT("[ClimbTest] %s: subiu %.0f cm (escalou=%d)"),
-					*GetNameSafe(Pieces[PieceIdx - 1]->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh()), MaxZ - BaseZ, bEverClimbed ? 1 : 0);
+				const AActor* Grabbed = Rat->GetRatMovement()->GetLastClimbActor();
+				const UStaticMeshComponent* GC = Grabbed ? Grabbed->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+				UE_LOG(LogRatucho, Display, TEXT("[ClimbTest] %s: subiu %.0f cm (escalou=%d, agarrou em %s)"),
+					*GetNameSafe(Pieces[PieceIdx - 1]->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh()), MaxZ - BaseZ, bEverClimbed ? 1 : 0,
+					GC ? *GetNameSafe(GC->GetStaticMesh()) : *GetNameSafe(Grabbed));
 			}
 			if (!Pieces.IsValidIndex(PieceIdx))
 			{
@@ -581,6 +610,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			PushDir = -Side;
 			SetControlRotation(FRotator(-10.f, PushDir.Rotation().Yaw + 35.f, 0.f));
 			PieceTime = 0.f; BaseZ = Start.Z; MaxZ = Start.Z; bEverClimbed = false;
+			Rat->GetRatMovement()->ClearLastClimbActor();
 			++PieceIdx;
 		}
 		Rat->AddMovementInput(PushDir, 1.f);

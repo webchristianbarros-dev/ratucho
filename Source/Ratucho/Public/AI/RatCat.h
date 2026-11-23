@@ -140,5 +140,12 @@ private:
 	float GaitPhase = 0.f;
 	double NextMeow = 0.0;
 	float RunBlend = 0.f;
+	// animação mais solta: velocidade e giro suavizados, rabo com atraso, "amassadinho" na troca de pose
+	float SmoothSpeed = 0.f;
+	float SmoothYawRate = 0.f;
+	float LastYaw = 0.f;
+	float TailLag = 0.f;
+	float PoseSquash = 0.f;
+	uint8 LastVisualPose = 255;
 	void UpdateRig(float Dt, float Speed);
 };

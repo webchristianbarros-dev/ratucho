@@ -768,7 +768,24 @@ void ARatCat::UpdateVisual(float Dt)
 {
 	AnimTime += Dt;
 	VisualPounce = FMath::Max(0.f, VisualPounce - Dt * 1.8f);
-	const float Speed = GetVelocity().Size2D();
+	// velocidade e giro suavizados (a animação não dá tranco quando o gato acelera, freia ou vira)
+	SmoothSpeed = FMath::FInterpTo(SmoothSpeed, GetVelocity().Size2D(), Dt, 6.f);
+	const float Speed = SmoothSpeed;
+	const float Yaw = GetActorRotation().Yaw;
+	const float YawRate = Dt > KINDA_SMALL_NUMBER ? FMath::FindDeltaAngleDegrees(LastYaw, Yaw) / Dt : 0.f;
+	LastYaw = Yaw;
+	SmoothYawRate = FMath::FInterpTo(SmoothYawRate, FMath::Clamp(YawRate, -400.f, 400.f), Dt, 8.f);
+	// troca de pose (andar <-> sentar/dormir/bote): um amassadinho rápido esconde o "pulo" de uma malha para outra
+	if (LastVisualPose != static_cast<uint8>(Pose))
+	{
+		if (LastVisualPose != 255)
+		{
+			PoseSquash = 1.f;
+		}
+		LastVisualPose = static_cast<uint8>(Pose);
+	}
+	PoseSquash = FMath::Max(0.f, PoseSquash - Dt * 4.f);
+	const float Squash = FMath::Sin(PoseSquash * PI) * 0.08f;
 	// andando, correndo ou parado em pé: gato articulado (patas de verdade); bote/sentado/dormindo: pose inteira
 	const bool bRig = (Pose == ERatCatPose::Walk || Pose == ERatCatPose::Stand) && RigBody && RigBody->GetStaticMesh();
 	Body->SetVisibility(!bRig);
@@ -817,6 +834,8 @@ void ARatCat::UpdateVisual(float Dt)
 	default:
 		break;
 	}
+	Scale *= FVector(1.f + Squash, 1.f + Squash, 1.f - Squash);
+	Rot.Roll += FMath::Clamp(-SmoothYawRate * 0.025f, -8.f, 8.f);
 	Body->SetRelativeLocation(Offset);
 	Body->SetRelativeRotation(Rot);
 	Body->SetRelativeScale3D(Scale);
@@ -837,23 +856,50 @@ void ARatCat::UpdateRig(float Dt, float Speed)
 	static const FVector Pivots[4] = { FVector(80.22f, -51.59f, 176.82f), FVector(80.22f, 75.36f, 176.82f), FVector(-13.57f, -26.2f, 164.36f), FVector(-13.57f, 49.97f, 164.36f) };
 	for (int32 i = 0; i < 4 && i < RigLegs.Num(); ++i)
 	{
-		const float Ph = P + FMath::Lerp(WalkOff[i], RunOff[i], RunBlend);
-		const float Swing = FMath::Sin(Ph) * Amp;
-		const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * FMath::Lerp(7.f, 14.f, RunBlend) * WalkT; // pata que vai para a frente sobe
+		const float Ph = FMath::Fmod(P + FMath::Lerp(WalkOff[i], RunOff[i], RunBlend), 2.f * PI);
+		// passo de verdade: a pata fica ~60% do ciclo no chão indo para trás devagar e volta rápida pelo ar
+		const float T = Ph / (2.f * PI);
+		const float Stance = 0.6f;
+		float Swing, Air;
+		if (T < Stance)
+		{
+			const float A = T / Stance;                                    // apoiada: da frente para trás
+			Swing = FMath::Lerp(1.f, -1.f, A);
+			Air = 0.f;
+		}
+		else
+		{
+			const float A = (T - Stance) / (1.f - Stance);                 // no ar: volta para a frente (suavizada)
+			Swing = FMath::Lerp(-1.f, 1.f, FMath::SmoothStep(0.f, 1.f, A));
+			Air = FMath::Sin(A * PI);
+		}
+		const float Lift = Air * FMath::Lerp(9.f, 18.f, RunBlend) * WalkT;
+		// "joelho": a pata encolhe um pouco no ar e no meio do apoio (recebe o peso)
+		const float Knee = (0.07f * Air + 0.035f * (T < Stance ? FMath::Sin(T / Stance * PI) : 0.f)) * WalkT;
 		RigLegs[i]->SetRelativeLocation(Pivots[i] + FVector(0.f, 0.f, Lift));
-		RigLegs[i]->SetRelativeRotation(FRotator(Swing, 0.f, 0.f));
+		RigLegs[i]->SetRelativeRotation(FRotator(Swing * Amp, 0.f, 0.f));
+		RigLegs[i]->SetRelativeScale3D(FVector(1.f, 1.f, 1.f - Knee));
 	}
-	// corpo: sobe e desce a cada passo; no galope balança para a frente e para trás
-	const float Bob = FMath::Abs(FMath::Sin(P)) * FMath::Lerp(4.f, 14.f, RunBlend) * WalkT;
-	const float Rock = FMath::Sin(P) * 5.f * RunBlend * WalkT;
-	const float Roll = FMath::Sin(P) * 1.5f * (1.f - RunBlend) * WalkT;
-	const float Breath = 1.f + 0.01f * FMath::Sin(AnimTime * 2.2f) * (1.f - WalkT);
+	// corpo: sobe e desce a cada passo; andando a frente e a traseira se alternam; no galope estica e encolhe
+	const float Bob = FMath::Abs(FMath::Sin(P)) * FMath::Lerp(5.f, 16.f, RunBlend) * WalkT;
+	const float Rock = FMath::Sin(P) * FMath::Lerp(1.8f, 6.f, RunBlend) * WalkT;
+	const float Roll = FMath::Sin(P) * 2.f * (1.f - RunBlend) * WalkT;
+	const float Lean = FMath::Clamp(-SmoothYawRate * 0.03f, -9.f, 9.f) * FMath::Max(0.3f, WalkT);   // inclina para dentro da curva
+	// parado: transfere o peso devagar de um lado para o outro e respira
+	const float Idle = 1.f - WalkT;
+	const float Shift = FMath::Sin(AnimTime * 0.7f) * 1.6f * Idle;
+	const float Breath = 0.012f * FMath::Sin(AnimTime * 2.2f) * Idle;
+	const float Stretch = 0.05f * FMath::Sin(P) * RunBlend * WalkT;
+	const float Squash = FMath::Sin(PoseSquash * PI) * 0.08f;
 	RigRoot->SetRelativeLocation(FVector(0.f, 0.f, -CatHalfHeight + Bob));
-	RigBody->SetRelativeRotation(FRotator(Rock, 0.f, Roll));
-	RigBody->SetRelativeScale3D(FVector(1.f, 1.f, Breath));
-	// rabo: balança devagar parado, mais rápido andando; correndo vai para trás e para cima
-	const float Sway = FMath::Sin(AnimTime * FMath::Lerp(1.6f, 4.f, WalkT)) * FMath::Lerp(14.f, 8.f, RunBlend);
-	RigTail->SetRelativeRotation(FRotator(-12.f * RunBlend + 4.f * FMath::Sin(P * 2.f) * WalkT, Sway, 0.f));
+	RigBody->SetRelativeRotation(FRotator(Rock, FMath::Clamp(SmoothYawRate * 0.02f, -6.f, 6.f), Roll + Lean + Shift));
+	RigBody->SetRelativeScale3D(FVector(1.f + Stretch + Squash, 1.f + Squash, 1.f + Breath - Stretch * 0.6f - Squash));
+	// rabo: chega atrasado nas curvas (vai para o lado de fora), balança andando, enrola devagar parado
+	TailLag = FMath::FInterpTo(TailLag, FMath::Clamp(-SmoothYawRate * 0.12f, -35.f, 35.f), Dt, 3.f);
+	const float Sway = FMath::Sin(AnimTime * FMath::Lerp(1.3f, 4.f, WalkT)) * FMath::Lerp(16.f, 7.f, RunBlend)
+		+ FMath::Sin(AnimTime * 0.45f + 1.3f) * 6.f * Idle;
+	const float Curl = FMath::Sin(AnimTime * 0.9f) * 7.f * Idle;
+	RigTail->SetRelativeRotation(FRotator(-14.f * RunBlend + 5.f * FMath::Sin(P * 2.f) * WalkT + Curl, Sway + TailLag, Lean * 0.5f));
 }
 
 void ARatCat::Tick(float DeltaSeconds)

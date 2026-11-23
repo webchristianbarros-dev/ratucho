@@ -75,6 +75,8 @@ public:
 	UFUNCTION(Exec) void RatScoreboard(int32 bOn) { bScoreboardHeld = bOn != 0; }
 	/** Teste (só servidor/host): 0 = você elimina o bot mais perto com o rifle na cabeça; 1 = o bot mais perto elimina você. */
 	UFUNCTION(Exec) void RatTestKill(int32 Mode);
+	/** Diagnóstico: toca dois sons e registra o estado do dispositivo de áudio no log. */
+	UFUNCTION(Exec) void RatSoundTest();
 
 	virtual void PlayerTick(float DeltaTime) override;
 

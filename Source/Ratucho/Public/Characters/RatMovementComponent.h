@@ -101,6 +101,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Movement|Climb")
 	float ClimbGrabDelay = 0.12f;
 
+	/** Largura mínima da face para agarrar (cm). Perna de cadeira, banqueta e travessa ficam de fora: só móvel grande. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Ratucho|Movement|Climb")
+	float ClimbMinSurfaceWidth = 90.f;
+
 	// --- UCharacterMovementComponent -----------------------------------------
 	virtual float GetMaxSpeed() const override;
 	virtual float GetMaxAcceleration() const override;
@@ -132,6 +136,8 @@ private:
 	AClimbVolume* FindClimbVolume() const;
 	bool ShouldEnterClimb(const AClimbVolume* Volume) const;
 	bool IsClimbableHit(const FHitResult& Hit) const;
+	/** A face continua dos dois lados e para cima (não é uma perna fina nem uma travessa)? */
+	bool IsBroadSurface(const FHitResult& Hit) const;
 	bool TraceWall(const FVector& From, const FVector& Dir, float Dist, FHitResult& OutHit) const;
 	bool FindClimbableWall(FHitResult& OutHit) const;
 
@@ -146,4 +152,10 @@ private:
 
 	/** Normal da última superfície escalada (para o impulso de topo). */
 	FVector LastClimbNormal = FVector::ForwardVector;
+	/** Último móvel agarrado pela escalada livre (diagnóstico e testes). */
+	TWeakObjectPtr<AActor> LastClimbActor;
+
+public:
+	AActor* GetLastClimbActor() const { return LastClimbActor.Get(); }
+	void ClearLastClimbActor() { LastClimbActor.Reset(); }
 };

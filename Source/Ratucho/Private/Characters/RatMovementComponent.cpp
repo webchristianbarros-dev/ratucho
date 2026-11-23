@@ -208,6 +208,42 @@ bool URatMovementComponent::IsClimbableHit(const FHitResult& Hit) const
 	return true;
 }
 
+bool URatMovementComponent::IsBroadSurface(const FHitResult& Hit) const
+{
+	FVector N = Hit.ImpactNormal;
+	N.Z = 0.f;
+	if (!CharacterOwner || !N.Normalize())
+	{
+		return false;
+	}
+	const float HH = CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Side = FVector::CrossProduct(N, FVector::UpVector);
+	const float Half = ClimbMinSurfaceWidth * 0.5f;
+	// sondas um pouco à frente da face, numa grade (5 na largura, 2 alturas): todas têm que achar a mesma parede,
+	// na mesma profundidade. Pernas de banqueta/cadeira deixam vãos entre elas e falham aqui.
+	const FVector Base = Hit.ImpactPoint + N * (ClimbProbeRadius + 25.f);
+	const float Dist = ClimbProbeRadius + 25.f + 35.f;   // aceita porta/gaveta um pouco recuada
+	const float RefDepth = FVector::DotProduct(Hit.ImpactPoint, N);
+	for (const float Up : { HH * 0.6f, HH * 1.4f })
+	{
+		for (const float S : { -1.f, -0.5f, 0.f, 0.5f, 1.f })
+		{
+			FHitResult H;
+			if (!TraceWall(Base + Side * (S * Half) + FVector(0.f, 0.f, Up), -N, Dist, H) || !IsClimbableHit(H))
+			{
+				return false;
+			}
+			FVector HN = H.ImpactNormal;
+			HN.Z = 0.f;
+			if (!HN.Normalize() || FVector::DotProduct(HN, N) < 0.6f || FMath::Abs(FVector::DotProduct(H.ImpactPoint, N) - RefDepth) > 30.f)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 bool URatMovementComponent::TraceWall(const FVector& From, const FVector& Dir, float Dist, FHitResult& OutHit) const
 {
 	if (!CharacterOwner || !GetWorld())
@@ -254,9 +290,9 @@ bool URatMovementComponent::FindClimbableWall(FHitResult& OutHit) const
 	}
 	// A parede na altura da cabeça é o que importa (descarta rodapés e degraus). Embaixo pode haver vão:
 	// geladeira e fogão ficam em pezinhos, com a base arredondada.
-	if (!bHigh || !IsClimbableHit(High))
+	if (!bHigh || !IsClimbableHit(High) || !IsBroadSurface(High))
 	{
-		return false;
+		return false;   // sem parede, ou só uma perna/travessa: passa por baixo sem subir
 	}
 	if (!bMid || !IsClimbableHit(Mid))
 	{
@@ -337,6 +373,10 @@ void URatMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSecond
 				if (PushIntoWallTime >= ClimbGrabDelay)
 				{
 					LastClimbNormal = Wall.ImpactNormal;
+					if (!LastClimbActor.IsValid())
+					{
+						LastClimbActor = Wall.GetActor();   // o primeiro móvel agarrado desde a última limpeza
+					}
 					Velocity = FVector::ZeroVector;
 					PushIntoWallTime = 0.f;
 					SetMovementMode(MOVE_Custom, static_cast<uint8>(ERatCustomMovement::Climb));
@@ -367,7 +407,7 @@ void URatMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSecond
 						const float R = Capsule->GetScaledCapsuleRadius(), HH = Capsule->GetScaledCapsuleHalfHeight();
 						const FVector Loc = UpdatedComponent->GetComponentLocation();
 						FHitResult Above;
-						if (TraceWall(Loc + FVector(0.f, 0.f, HH * 2.2f), Dir.GetSafeNormal(), R + ClimbReach + 60.f, Above) && IsClimbableHit(Above))
+						if (TraceWall(Loc + FVector(0.f, 0.f, HH * 2.2f), Dir.GetSafeNormal(), R + ClimbReach + 60.f, Above) && IsClimbableHit(Above) && IsBroadSurface(Above))
 						{
 							Velocity = Dir.GetSafeNormal() * 80.f + FVector::UpVector * 560.f;
 							SetMovementMode(MOVE_Falling);
