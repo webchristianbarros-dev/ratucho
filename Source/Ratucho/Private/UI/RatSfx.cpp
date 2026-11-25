@@ -443,6 +443,16 @@ namespace
 	}
 }
 
+void RatSfx::Preload()
+{
+	// carrega agora (na entrada da partida) os sons gravados; senão o 1º tiro/explosão trava lendo o arquivo
+	for (uint8 c = 0; c < static_cast<uint8>(ERatSfx::Count); ++c)
+	{
+		AssetFor(static_cast<ERatSfx>(c));
+	}
+	MatchMusic();
+}
+
 USoundBase* RatSfx::MatchMusic()
 {
 	static TStrongObjectPtr<USoundBase> M;
@@ -477,6 +487,23 @@ void RatSfx::PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Lo
 		{
 			UGameplayStatics::PlaySound2D(World, Asset, V, Pitch);
 		}
+		return;
+	}
+
+	// a síntese é determinística (semente fixa por cue): calcula uma vez e reaproveita o PCM
+	struct FCachedPcm { TArray<uint8> Bytes; float Volume = 0.3f; float Duration = 0.f; };
+	static TMap<uint8, FCachedPcm> PcmCache;
+	if (const FCachedPcm* C = PcmCache.Find(static_cast<uint8>(Cue)))
+	{
+		USoundWaveProcedural* W = NewObject<USoundWaveProcedural>(GetTransientPackage());
+		W->SetSampleRate(SampleRate);
+		W->NumChannels = 1;
+		W->Duration = C->Duration;
+		W->SoundGroup = SOUNDGROUP_Default;
+		W->bLooping = false;
+		W->QueueAudio(C->Bytes.GetData(), C->Bytes.Num());
+		if (Location) { UGameplayStatics::PlaySoundAtLocation(World, W, *Location, C->Volume * VolumeScale, Pitch); }
+		else { UGameplayStatics::PlaySound2D(World, W, C->Volume * VolumeScale, Pitch); }
 		return;
 	}
 
@@ -517,6 +544,10 @@ void RatSfx::PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Lo
 		Samples[i] = static_cast<int16>(FMath::Clamp(Out[i], -1.f, 1.f) * 14000.f);
 	}
 	Wave->QueueAudio(Bytes.GetData(), Bytes.Num());
+	{
+		FCachedPcm& C = PcmCache.Add(static_cast<uint8>(Cue));
+		C.Bytes = Bytes; C.Volume = Volume; C.Duration = Wave->Duration;
+	}
 
 	if (Location)
 	{

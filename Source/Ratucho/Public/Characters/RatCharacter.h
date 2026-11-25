@@ -190,6 +190,14 @@ private:
 	FVector LastHitDir = FVector::ZeroVector;
 	float HurtTilt = 0.f;   // tranco visual ao levar dano
 	FRotator AliveRot = FRotator::ZeroRotator;
+	/** Giro visual suavizado (graus que o corpo desenhado ainda está atrás da rotação física). */
+	float VisualYawOffset = 0.f;
+	float LastActorYaw = 0.f;
+	bool bVisualYawInit = false;
+	/** Degrau suavizado (cm que o corpo desenhado ainda está atrás da cápsula na vertical). */
+	float VisualZOffset = 0.f;
+	float LastActorZ = 0.f;
+	bool bWasWalkingVisual = false;
 	float KillCamBlend = 0.f;
 
 	/** Último atacante válido (para crédito de eliminação). Só no servidor. */

@@ -1310,7 +1310,9 @@ void ARatHUD::DrawCheeseMarker(const ARatuchoGameState* GS, ARatCharacter* Me)
 	const float CY = Canvas->ClipY * 0.5f;
 	const FVector Screen = Project(Loc, false);
 	const float Margin = 80.f * S();
-	const bool bOnScreen = Local.X > 0.f && Screen.X > Margin && Screen.X < Canvas->ClipX - Margin && Screen.Y > Margin && Screen.Y < Canvas->ClipY - Margin;
+	const float RightCol = Canvas->ClipX - 400.f * S(), RightBottom = 350.f * S();
+	const bool bOnScreen = Local.X > 0.f && Screen.X > Margin && Screen.X < Canvas->ClipX - Margin && Screen.Y > Margin && Screen.Y < Canvas->ClipY - Margin
+		&& !(Screen.X > RightCol && Screen.Y < RightBottom);   // atrás da coluna de informações: vira seta ao lado dela
 	const float T = GetWorld()->GetTimeSeconds();
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(T * 5.f);
 	if (bOnScreen)
@@ -1353,6 +1355,10 @@ void ARatHUD::DrawCheeseMarker(const ARatuchoGameState* GS, ARatCharacter* Me)
 		if (P.Y > Canvas->ClipY - Block && (P.X > Canvas->ClipX - Block || P.X < 360.f * S()))
 		{
 			P.Y = Canvas->ClipY - Block;
+		}
+		if (P.X > RightCol && P.Y < RightBottom)
+		{
+			P.X = RightCol;
 		}
 		const FVector2D Perp(-Dir.Y, Dir.X);
 		Circle(P, 24.f * S(), FLinearColor(0.f, 0.f, 0.f, 0.45f), 24);
@@ -1581,8 +1587,12 @@ void ARatHUD::DrawScoreboard(const ARatuchoGameState* GS, const FString& Title, 
 	const ARatPlayerState* Carrier = GS->GetCheeseCarrierState();
 	const APlayerState* LocalPS = PlayerOwner ? PlayerOwner->PlayerState : nullptr;
 	const float W = FMath::Min(900.f * S(), Canvas->ClipX - 40.f * S());
-	const float RowH = 56.f * S();
 	const float HeadH = 92.f * S();
+	// tela final: as linhas encolhem para caber acima dos botões (que começam em ~80% da altura)
+	const bool bFinal = GS->Phase == ERatMatchPhase::Ended;
+	const float Room = Canvas->ClipY * 0.79f - TopY - HeadH - 54.f * S();
+	const float RowH = bFinal ? FMath::Min(56.f * S(), Room / FMath::Max(1, Ranking.Num())) : 56.f * S();
+	const float RK = RowH / (56.f * S());
 	const float X = Canvas->ClipX * 0.5f - W * 0.5f;
 	const float H = HeadH + 34.f * S() + Ranking.Num() * RowH + 20.f * S();
 
@@ -1630,15 +1640,16 @@ void ARatHUD::DrawScoreboard(const ARatuchoGameState* GS, const FString& Title, 
 			bCarrier ? FLinearColor(1.f, 0.75f, 0.1f, 0.22f) : (bLocal ? FLinearColor(0.3f, 0.95f, 0.45f, 0.16f) : FLinearColor(1.f, 1.f, 1.f, (i % 2) ? 0.03f : 0.06f)));
 		// posição: medalha
 		const FLinearColor MC = i < 3 ? Medal[i] : FLinearColor(0.35f, 0.35f, 0.4f);
-		Circle(FVector2D(CRank, MidY), 15.f * S(), MC, 24);
-		Ring(FVector2D(CRank, MidY), 15.f * S(), 2.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.35f), 24);
-		Text(FString::FromInt(i + 1), CRank, MidY, i < 3 ? FLinearColor(0.15f, 0.08f, 0.02f) : HudColors::White, 0.8f, true, true);
-		Portrait(FVector2D(CPort, MidY), 19.f * S(), PS, AccentFor(PS), bDead);
+		Circle(FVector2D(CRank, MidY), 15.f * RK * S(), MC, 24);
+		Ring(FVector2D(CRank, MidY), 15.f * RK * S(), 2.f * S(), FLinearColor(1.f, 1.f, 1.f, 0.35f), 24);
+		Text(FString::FromInt(i + 1), CRank, MidY, i < 3 ? FLinearColor(0.15f, 0.08f, 0.02f) : HudColors::White, 0.8f * RK, true, true);
+		Portrait(FVector2D(CPort, MidY), 19.f * RK * S(), PS, AccentFor(PS), bDead);
+		const bool bTrait = PS->IsABot() && !PS->Trait.IsEmpty() && RK > 0.7f;
 		FString Name = bLocal ? FString::Printf(TEXT("%s (você)"), *PS->GetPlayerName()) : PS->GetPlayerName();
-		Text(Name, CName, MidY - (PS->IsABot() && !PS->Trait.IsEmpty() ? 8.f * S() : 0.f), bLocal ? HudColors::Local : HudColors::White, 0.85f, false, true);
-		if (PS->IsABot() && !PS->Trait.IsEmpty())
+		Text(Name, CName, MidY - (bTrait ? 8.f * RK * S() : 0.f), bLocal ? HudColors::Local : HudColors::White, 0.85f * FMath::Max(RK, 0.75f), false, true);
+		if (bTrait)
 		{
-			Text(PS->Trait, CName, MidY + 12.f * S(), HudColors::Dim, 0.55f, false, true, false);
+			Text(PS->Trait, CName, MidY + 12.f * RK * S(), HudColors::Dim, 0.55f * RK, false, true, false);
 		}
 		if (bDead)
 		{
@@ -1661,7 +1672,10 @@ void ARatHUD::DrawScoreboard(const ARatuchoGameState* GS, const FString& Title, 
 		}
 		Y += RowH;
 	}
-	Text(TEXT("Vence quem estiver com o queijo quando o tempo acabar."), Canvas->ClipX * 0.5f, TopY + H + 20.f * S(), HudColors::Dim, 0.66f, true, true, false);
+	if (!bFinal)
+	{
+		Text(TEXT("Vence quem estiver com o queijo quando o tempo acabar."), Canvas->ClipX * 0.5f, TopY + H + 20.f * S(), HudColors::Dim, 0.66f, true, true, false);
+	}
 }
 
 void ARatHUD::DrawEndScreen(const ARatuchoGameState* GS)
@@ -1679,7 +1693,7 @@ void ARatHUD::DrawEndScreen(const ARatuchoGameState* GS)
 	{
 		const bool bMe = GS->Winner == LocalPS;
 		CheeseIcon(FVector2D(CX, Canvas->ClipY * 0.045f), 24.f * S());
-		Text(bMe ? TEXT("VOCÊ VENCEU!") : FString::Printf(TEXT("%s VENCEU!"), *GS->Winner->GetPlayerName().ToUpper()), CX, Canvas->ClipY * 0.1f, HudColors::Cheese, 2.6f, true, true);
+		Text(bMe ? TEXT("VOCÊ VENCEU!") : FString::Printf(TEXT("%s VENCEU!"), *FText::FromString(GS->Winner->GetPlayerName()).ToUpper().ToString()), CX, Canvas->ClipY * 0.1f, HudColors::Cheese, 2.6f, true, true);
 		Text(TEXT("Terminou a rodada com o queijo."), CX, Canvas->ClipY * 0.1f + 44.f * S(), HudColors::White, 0.95f, true, true, false);
 	}
 	else

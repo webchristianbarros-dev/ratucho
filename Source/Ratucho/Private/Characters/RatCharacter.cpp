@@ -1023,14 +1023,46 @@ void ARatCharacter::Tick(float DeltaSeconds)
 		else
 		{
 			CelebrateTime = 0.f;
-			VisualRoot->SetRelativeLocation(BaseLoc);
+			// Degrau suave: andando, a cápsula sobe/desce um degrau num quadro; o corpo desenhado acompanha em ~0,1 s
+			const float ActorZ = GetActorLocation().Z;
+			const bool bWalkingNow = RatMovement && RatMovement->IsMovingOnGround();
+			if (bVisualYawInit && bWalkingNow && bWasWalkingVisual)
+			{
+				const float DZ = ActorZ - LastActorZ;
+				if (FMath::Abs(DZ) > 3.f && FMath::Abs(DZ) < 45.f)
+				{
+					VisualZOffset = FMath::Clamp(VisualZOffset - DZ, -45.f, 45.f);
+				}
+			}
+			VisualZOffset = FMath::FInterpTo(VisualZOffset, 0.f, DeltaSeconds, 18.f);
+			LastActorZ = ActorZ;
+			bWasWalkingVisual = bWalkingNow;
+			VisualRoot->SetRelativeLocation(BaseLoc + FVector(0.f, 0.f, VisualZOffset));
 			VisualRoot->SetRelativeScale3D(VisualScale);
 			// tranco ao levar dano: balança para o lado e volta (some em ~0.3 s)
 			HurtTilt = FMath::Max(0.f, HurtTilt - DeltaSeconds * 3.5f);
 			AliveRot = FMath::RInterpTo(AliveRot, Target, DeltaSeconds, 12.f);
-			VisualRoot->SetRelativeRotation(HurtTilt > 0.f ? AliveRot + FRotator(-9.f * HurtTilt, 0.f, 14.f * HurtTilt * FMath::Sin(HurtTilt * 18.f)) : AliveRot);
+			// Giro visual contínuo: quando a física vira o rato de uma vez (agarrar a parede, subir a borda,
+			// passar a mirar), o corpo desenhado acompanha a no máximo ~1200°/s em vez de estalar num quadro.
+			const float ActorYaw = GetActorRotation().Yaw;
+			if (bVisualYawInit)
+			{
+				VisualYawOffset = FMath::Clamp(VisualYawOffset - FMath::FindDeltaAngleDegrees(LastActorYaw, ActorYaw), -180.f, 180.f);
+				VisualYawOffset = FMath::FInterpConstantTo(VisualYawOffset, 0.f, DeltaSeconds, FMath::Max(1200.f, FMath::Abs(VisualYawOffset) * 10.f));
+			}
+			bVisualYawInit = true;
+			LastActorYaw = ActorYaw;
+			const FRotator Turn(0.f, VisualYawOffset, 0.f);
+			VisualRoot->SetRelativeRotation(HurtTilt > 0.f ? AliveRot + Turn + FRotator(-9.f * HurtTilt, 0.f, 14.f * HurtTilt * FMath::Sin(HurtTilt * 18.f)) : AliveRot + Turn);
 		}
 
+		if (bIsDead || CelebrateTime > 0.f)
+		{
+			bVisualYawInit = false;   // reaparecer/comemorar: começa alinhado, sem girar do jeito antigo
+			VisualYawOffset = 0.f;
+			VisualZOffset = 0.f;
+			bWasWalkingVisual = false;
+		}
 		// Invulnerabilidade pós-respawn: pisca discretamente.
 		const bool bBlink = !bIsDead && IsInvulnerable() && FMath::Fmod(GetWorld()->GetTimeSeconds(), 0.25) < 0.08;
 		VisualRoot->SetVisibility(!bBlink, true);

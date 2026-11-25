@@ -32,6 +32,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "AudioDevice.h"
 #include "Misc/App.h"
+#include "RenderTimer.h"
+#include "DynamicRHI.h"
 #include "Misc/CommandLine.h"
 #include "RatuchoLog.h"
 #include "TimerManager.h"
@@ -50,6 +52,13 @@ void ARatPlayerController::BeginPlay()
 	if (IsLocalController())
 	{
 		RatSettings::ApplyAudio(GetWorld());
+		// carrega já o que seria lido do disco no meio da partida (1º tiro, 1ª explosão, 1º efeito): evita travadas
+		RatSfx::Preload();
+		static TStrongObjectPtr<UObject> FxGlow;
+		if (!FxGlow.IsValid())
+		{
+			FxGlow.Reset(LoadObject<UObject>(nullptr, TEXT("/Game/Ratucho/Materials/Master/M_RatFXGlow.M_RatFXGlow"), nullptr, LOAD_NoWarn | LOAD_Quiet));
+		}
 		EnsureInputCreated();
 		AddMappingContext();
 		SetInputMode(FInputModeGameOnly());
@@ -329,6 +338,65 @@ void ARatPlayerController::PlayerTick(float DeltaTime)
 		return;
 	}
 
+	// Diagnóstico das "travadinhas" (-RatHitchLog): quadros lentos, saltos de posição do rato e resumo de FPS
+	static const bool bHitchLog = FParse::Param(FCommandLine::Get(), TEXT("RatHitchLog"));
+	if (bHitchLog)
+	{
+		static double SumDt = 0.0; static int32 Frames = 0, Hitches = 0, Jumps = 0, Pops = 0, Snaps = 0; static float WorstDt = 0.f;
+		static FVector LastLoc = FVector::ZeroVector; static uint8 LastMode = 0; static float LastMeshYaw = 0.f;
+		static TArray<float> Dts;
+		SumDt += DeltaTime; ++Frames; WorstDt = FMath::Max(WorstDt, DeltaTime); Dts.Add(DeltaTime * 1000.f);
+		const ARatCharacter* R = Cast<ARatCharacter>(GetPawn());
+		const UCharacterMovementComponent* CM = R ? R->GetCharacterMovement() : nullptr;
+		const uint8 Mode = CM ? static_cast<uint8>(CM->MovementMode) * 10 + CM->CustomMovementMode : 0;
+		if (DeltaTime > 0.04f)
+		{
+			++Hitches;
+			UE_LOG(LogRatucho, Display, TEXT("[Hitch] quadro %.0f ms modo=%d vel=%.0f | jogo=%.0f desenho=%.0f rhi=%.0f gpu=%.0f ms"), DeltaTime * 1000.f, Mode, CM ? CM->Velocity.Size() : 0.f,
+				FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(GRHIThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+		}
+		if (R)
+		{
+			const FVector L = R->GetActorLocation();
+			const float Expected = (CM ? CM->Velocity.Size() : 0.f) * DeltaTime;
+			const float Moved = FVector::Dist(L, LastLoc);
+			if (!LastLoc.IsZero() && !R->IsDead() && Moved > Expected * 1.8f + 25.f && Moved < 600.f)
+			{
+				++Jumps;
+				UE_LOG(LogRatucho, Display, TEXT("[Hitch] tranco: andou %.0f cm (esperado %.0f) modo %d->%d em %s"), Moved, Expected, LastMode, Mode, *L.ToCompactString());
+			}
+			// andando no chão: degrau "de estalo" (Z pula sem cair) e giro brusco do corpo
+			static float LastVisZ = 0.f;
+			const float VisZ = R->VisualRoot ? R->VisualRoot->GetComponentLocation().Z : L.Z;   // altura do corpo desenhado
+			if (!LastLoc.IsZero() && Mode == 10 && LastMode == 10 && FMath::Abs(VisZ - LastVisZ) > 6.f)
+			{
+				++Pops;
+				UE_LOG(LogRatucho, Display, TEXT("[Hitch] degrau: Z %+.0f cm num quadro em %s"), VisZ - LastVisZ, *L.ToCompactString());
+			}
+			LastVisZ = VisZ;
+			if (const USceneComponent* MeshC = R->VisualRoot.Get())   // o corpo desenhado (a malha da cápsula é oculta)
+			{
+				const float MY = MeshC->GetComponentRotation().Yaw;
+				const float DY = FMath::Abs(FMath::FindDeltaAngleDegrees(LastMeshYaw, MY));
+				if (DY > 30.f && DeltaTime < 0.04f && !R->IsDead())
+				{
+					++Snaps;
+					UE_LOG(LogRatucho, Display, TEXT("[Hitch] giro: %.0f° num quadro modo=%d"), DY, Mode);
+				}
+				LastMeshYaw = MY;
+			}
+			LastLoc = L; LastMode = Mode;
+		}
+		if (SumDt >= 5.0)
+		{
+			Dts.Sort();
+			const float P50 = Dts[Dts.Num() / 2], P95 = Dts[FMath::Min(Dts.Num() - 1, Dts.Num() * 95 / 100)];
+			UE_LOG(LogRatucho, Display, TEXT("[Hitch] 5 s: %.0f fps médio, quadro p50 %.0f ms p95 %.0f ms pior %.0f ms, %d lentos, %d trancos, %d degraus, %d giros"),
+				Frames / SumDt, P50, P95, WorstDt * 1000.f, Hitches, Jumps, Pops, Snaps);
+			SumDt = 0.0; Frames = 0; Hitches = 0; Jumps = 0; Pops = 0; Snaps = 0; WorstDt = 0.f; Dts.Reset();
+		}
+	}
+
 	// Tela de resultado aparece/desaparece conforme a fase replicada.
 	if (const ARatuchoGameState* GS = GetWorld()->GetGameState<ARatuchoGameState>())
 	{
@@ -522,6 +590,7 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 		static float PieceTime = 0.f, BaseZ = 0.f, MaxZ = 0.f;
 		static bool bEverClimbed = false;
 		static FVector PushDir = FVector::ForwardVector;
+		static FVector LightStart = FVector::ZeroVector;
 		if (PieceIdx < 0)
 		{
 			// só começa com a rodada valendo (o início da rodada reposiciona os ratos e estragaria a 1ª medida)
@@ -608,13 +677,35 @@ void ARatPlayerController::TickAutoMove(float DeltaTime)
 			Rat->GetRatMovement()->SetMovementMode(MOVE_Falling);
 			UE_LOG(LogRatucho, Display, TEXT("[ClimbTest] -> %s lado %s início %s"), *GetNameSafe(Pieces[PieceIdx].Get()), *Side.ToCompactString(), *Rat->GetActorLocation().ToCompactString());
 			PushDir = -Side;
+			LightStart = Start;
 			SetControlRotation(FRotator(-10.f, PushDir.Rotation().Yaw + 35.f, 0.f));
 			PieceTime = 0.f; BaseZ = Start.Z; MaxZ = Start.Z; bEverClimbed = false;
 			Rat->GetRatMovement()->ClearLastClimbActor();
 			++PieceIdx;
 		}
+		// móveis leves: 4 s só andando (não pode agarrar), depois pulando contra eles (tem que agarrar)
+		static bool bJumpPhase = false;
+		const FString TestName = Pieces.IsValidIndex(PieceIdx - 1) && Pieces[PieceIdx - 1].IsValid()
+			? GetNameSafe(Pieces[PieceIdx - 1]->FindComponentByClass<UStaticMeshComponent>()->GetStaticMesh()) : FString();
+		const bool bNow = PieceTime > 4.f && (TestName.Contains(TEXT("DiningSet")) || TestName.Contains(TEXT("Stool")));
+		if (bNow && !bJumpPhase)
+		{
+			const AActor* G = Rat->GetRatMovement()->GetLastClimbActor();
+			const UStaticMeshComponent* GM = G ? G->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+			UE_LOG(LogRatucho, Display, TEXT("[ClimbTest] %s andando: agarrou em %s"), *TestName, GM ? *GetNameSafe(GM->GetStaticMesh()) : TEXT("nada"));
+			Rat->SetActorLocation(LightStart, false, nullptr, ETeleportType::TeleportPhysics);
+			Rat->GetRatMovement()->SetMovementMode(MOVE_Falling);
+			Rat->GetRatMovement()->ClearLastClimbActor();
+			MaxZ = BaseZ;
+		}
+		bJumpPhase = bNow;
+		if (bNow)
+		{
+			if (FMath::Fmod(PieceTime, 1.f) < 0.1f && !Rat->GetRatMovement()->IsClimbing()) { Rat->Jump(); }
+			else { Rat->StopJumping(); }
+		}
 		Rat->AddMovementInput(PushDir, 1.f);
-		MaxZ = FMath::Max(MaxZ, Rat->GetActorLocation().Z);
+		MaxZ =FMath::Max(MaxZ, Rat->GetActorLocation().Z);
 		bEverClimbed |= Rat->GetRatMovement()->IsClimbing();
 		return;
 	}

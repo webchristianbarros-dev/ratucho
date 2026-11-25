@@ -854,6 +854,7 @@ void ARatCat::UpdateRig(float Dt, float Speed)
 	const float WalkOff[4] = { 0.f,   PI,    PI,     0.f };
 	const float RunOff[4] = { 0.f,   0.35f, PI,     PI + 0.35f };
 	static const FVector Pivots[4] = { FVector(80.22f, -51.59f, 176.82f), FVector(80.22f, 75.36f, 176.82f), FVector(-13.57f, -26.2f, 164.36f), FVector(-13.57f, 49.97f, 164.36f) };
+	float LowestFoot = TNumericLimits<float>::Max();   // pata mais baixa (0 = chão), para o corpo não flutuar
 	for (int32 i = 0; i < 4 && i < RigLegs.Num(); ++i)
 	{
 		const float Ph = FMath::Fmod(P + FMath::Lerp(WalkOff[i], RunOff[i], RunBlend), 2.f * PI);
@@ -879,9 +880,11 @@ void ARatCat::UpdateRig(float Dt, float Speed)
 		RigLegs[i]->SetRelativeLocation(Pivots[i] + FVector(0.f, 0.f, Lift));
 		RigLegs[i]->SetRelativeRotation(FRotator(Swing * Amp, 0.f, 0.f));
 		RigLegs[i]->SetRelativeScale3D(FVector(1.f, 1.f, 1.f - Knee));
+		LowestFoot = FMath::Min(LowestFoot, Pivots[i].Z + Lift - Pivots[i].Z * (1.f - Knee) * FMath::Cos(FMath::DegreesToRadians(Swing * Amp)));
 	}
 	// corpo: sobe e desce a cada passo; andando a frente e a traseira se alternam; no galope estica e encolhe
-	const float Bob = FMath::Abs(FMath::Sin(P)) * FMath::Lerp(5.f, 16.f, RunBlend) * WalkT;
+	const float Bob = FMath::Abs(FMath::Sin(P)) * FMath::Lerp(0.f, 8.f, RunBlend) * WalkT   // saltinho só no galope
+		- (RigLegs.Num() > 0 ? FMath::Clamp(LowestFoot, 0.f, 60.f) : 0.f);                                  // pata de apoio no chão
 	const float Rock = FMath::Sin(P) * FMath::Lerp(1.8f, 6.f, RunBlend) * WalkT;
 	const float Roll = FMath::Sin(P) * 2.f * (1.f - RunBlend) * WalkT;
 	const float Lean = FMath::Clamp(-SmoothYawRate * 0.03f, -9.f, 9.f) * FMath::Max(0.3f, WalkT);   // inclina para dentro da curva

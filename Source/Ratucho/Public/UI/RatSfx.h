@@ -56,6 +56,9 @@ namespace RatSfx
 	 *  Usa o som gravado em /Game/Ratucho/Audio quando existe (tiros, acertos, impactos); senão sintetiza. */
 	RATUCHO_API void PlayCue(const UObject* WorldContext, ERatSfx Cue, const FVector* Location = nullptr, float Pitch = 1.f, float VolumeScale = 1.f);
 
+	/** Carrega os sons gravados e a música de uma vez (entrada da partida), para não travar no primeiro uso. */
+	RATUCHO_API void Preload();
+
 	/** Música da partida (loop), ou nulo se não existir. */
 	RATUCHO_API class USoundBase* MatchMusic();
 }

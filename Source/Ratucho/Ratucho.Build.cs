@@ -21,7 +21,8 @@ public class Ratucho : ModuleRules
 			"GameplayTasks",
 			"Slate",
 			"SlateCore",
-			"RenderCore"
+			"RenderCore",
+			"RHI"
 		});
 	}
 }

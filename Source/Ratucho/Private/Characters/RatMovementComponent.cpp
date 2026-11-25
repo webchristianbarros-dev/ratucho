@@ -1,4 +1,6 @@
 #include "Characters/RatMovementComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 
 #include "Components/CapsuleComponent.h"
@@ -208,42 +210,28 @@ bool URatMovementComponent::IsClimbableHit(const FHitResult& Hit) const
 	return true;
 }
 
-bool URatMovementComponent::IsBroadSurface(const FHitResult& Hit) const
+bool URatMovementComponent::IsLightFurniture(const FHitResult& Hit)
 {
-	FVector N = Hit.ImpactNormal;
-	N.Z = 0.f;
-	if (!CharacterOwner || !N.Normalize())
+	const UStaticMeshComponent* C = Cast<UStaticMeshComponent>(Hit.GetComponent());
+	FString N = C && C->GetStaticMesh() ? C->GetStaticMesh()->GetName() : FString();
+	if (!N.RemoveFromStart(TEXT("SM_K_")) && !N.RemoveFromStart(TEXT("SM_RZ_")))
 	{
 		return false;
 	}
-	const float HH = CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	const FVector Side = FVector::CrossProduct(N, FVector::UpVector);
-	const float Half = ClimbMinSurfaceWidth * 0.5f;
-	// sondas um pouco à frente da face, numa grade (5 na largura, 2 alturas): todas têm que achar a mesma parede,
-	// na mesma profundidade. Pernas de banqueta/cadeira deixam vãos entre elas e falham aqui.
-	const FVector Base = Hit.ImpactPoint + N * (ClimbProbeRadius + 25.f);
-	const float Dist = ClimbProbeRadius + 25.f + 35.f;   // aceita porta/gaveta um pouco recuada
-	const float RefDepth = FVector::DotProduct(Hit.ImpactPoint, N);
-	for (const float Up : { HH * 0.6f, HH * 1.4f })
-	{
-		for (const float S : { -1.f, -0.5f, 0.f, 0.5f, 1.f })
-		{
-			FHitResult H;
-			if (!TraceWall(Base + Side * (S * Half) + FVector(0.f, 0.f, Up), -N, Dist, H) || !IsClimbableHit(H))
-			{
-				return false;
-			}
-			FVector HN = H.ImpactNormal;
-			HN.Z = 0.f;
-			if (!HN.Normalize() || FVector::DotProduct(HN, N) < 0.6f || FMath::Abs(FVector::DotProduct(H.ImpactPoint, N) - RefDepth) > 30.f)
-			{
-				return false;
-			}
-		}
-	}
-	return true;
+	static const TSet<FString> Light = { TEXT("DiningSet"), TEXT("Stool"), TEXT("StoolSmall"), TEXT("Toaster"), TEXT("Blender"),
+		TEXT("Microwave"), TEXT("PlantPot"), TEXT("PetBowl"), TEXT("PaperBag") };
+	return Light.Contains(N);
 }
 
+bool URatMovementComponent::CanGrab(const FHitResult& Hit) const
+{
+	if (!IsClimbableHit(Hit))
+	{
+		return false;
+	}
+	// mesa, cadeiras, banquetas e objetos pequenos: só pulando de propósito (andando por baixo, encostar não sobe)
+	return !IsLightFurniture(Hit) || (IsFalling() && CharacterOwner && CharacterOwner->JumpCurrentCount > 0);
+}
 bool URatMovementComponent::TraceWall(const FVector& From, const FVector& Dir, float Dist, FHitResult& OutHit) const
 {
 	if (!CharacterOwner || !GetWorld())
@@ -290,11 +278,11 @@ bool URatMovementComponent::FindClimbableWall(FHitResult& OutHit) const
 	}
 	// A parede na altura da cabeça é o que importa (descarta rodapés e degraus). Embaixo pode haver vão:
 	// geladeira e fogão ficam em pezinhos, com a base arredondada.
-	if (!bHigh || !IsClimbableHit(High) || !IsBroadSurface(High))
+	if (!bHigh || !CanGrab(High))
 	{
-		return false;   // sem parede, ou só uma perna/travessa: passa por baixo sem subir
+		return false;   // sem parede, ou móvel leve sem ter pulado
 	}
-	if (!bMid || !IsClimbableHit(Mid))
+	if (!bMid || !CanGrab(Mid))
 	{
 		Mid = High;
 	}
@@ -407,7 +395,7 @@ void URatMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSecond
 						const float R = Capsule->GetScaledCapsuleRadius(), HH = Capsule->GetScaledCapsuleHalfHeight();
 						const FVector Loc = UpdatedComponent->GetComponentLocation();
 						FHitResult Above;
-						if (TraceWall(Loc + FVector(0.f, 0.f, HH * 2.2f), Dir.GetSafeNormal(), R + ClimbReach + 60.f, Above) && IsClimbableHit(Above) && IsBroadSurface(Above))
+						if (TraceWall(Loc + FVector(0.f, 0.f, HH * 2.2f), Dir.GetSafeNormal(), R + ClimbReach + 60.f, Above) && IsClimbableHit(Above) && !IsLightFurniture(Above))
 						{
 							Velocity = Dir.GetSafeNormal() * 80.f + FVector::UpVector * 560.f;
 							SetMovementMode(MOVE_Falling);
